@@ -27,6 +27,12 @@ import com.austinauyeung.nyuma.c9.grid.domain.Grid
 import com.austinauyeung.nyuma.c9.grid.domain.GridLineVisibility
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 
+internal fun GridLineVisibility.showInternalLines(level: Int, levels: Int): Boolean = when (this) {
+    GridLineVisibility.SHOW_ALL -> true
+    GridLineVisibility.FINAL_LEVEL_ONLY -> level == levels - 1
+    GridLineVisibility.HIDE_ALL -> false
+}
+
 /**
  * Renders the grid cursor overlay.
  */
@@ -46,17 +52,27 @@ fun GridOverlay(
         cellHeight
     ) * (settings.gridCursorFontSize / 10f) / density.density).sp
 
-    val textStyle = TextStyle(
-        color = Color("#${settings.gridCursorNumbersHex}".toColorInt()),
-        fontWeight = FontWeight.W300,
-        fontSize = fontSize,
-    )
-
-    val shouldShowGridLines = when (settings.gridLineVisibility) {
-        GridLineVisibility.SHOW_ALL -> true
-        GridLineVisibility.FINAL_LEVEL_ONLY -> grid.level == GridConstants.MAX_LEVELS
-        GridLineVisibility.HIDE_ALL -> false
+    val textStyle = remember(settings.gridCursorNumbersHex, fontSize) {
+        TextStyle(
+            color = Color("#${settings.gridCursorNumbersHex}".toColorInt()),
+            fontWeight = FontWeight.W300,
+            fontSize = fontSize,
+        )
     }
+    val backgroundColor = remember(settings.gridCursorBackgroundHex) {
+        Color("#${settings.gridCursorBackgroundHex}".toColorInt())
+    }
+    val lineColor = remember(settings.gridCursorLinesHex) {
+        Color("#${settings.gridCursorLinesHex}".toColorInt())
+    }
+    val perimeter = remember(settings.gridCursorLineWidth) {
+        Stroke(width = settings.gridCursorLineWidth.toFloat())
+    }
+    val clearPaint = if (settings.keepCurrentGridTransparent) {
+        remember { Paint().apply { blendMode = BlendMode.Clear } }
+    } else null
+
+    val shouldShowGridLines = settings.gridLineVisibility.showInternalLines(grid.level, settings.gridLevels)
 
     val gridNumbers = remember(orientation, useRotatedNumbers) {
         if (useRotatedNumbers) {
@@ -71,23 +87,19 @@ fun GridOverlay(
             .fillMaxSize(),
     ) {
         drawRect(
-            color = Color("#${settings.gridCursorBackgroundHex}".toColorInt()),
+            color = backgroundColor,
             size = size,
         )
 
         // Keep current grid transparent
-        if (settings.keepCurrentGridTransparent) {
+        if (clearPaint != null) {
             drawIntoCanvas { canvas ->
-                val paint = Paint().apply {
-                    blendMode = BlendMode.Clear
-                }
-
                 canvas.drawRect(
                     grid.x,
                     grid.y,
                     grid.x + grid.width,
                     grid.y + grid.height,
-                    paint
+                    clearPaint
                 )
             }
         }
@@ -97,6 +109,8 @@ fun GridOverlay(
                 for (col in 0 until GridConstants.DIMENSION) {
                     drawCell(
                         grid = grid,
+                        cellWidth = cellWidth,
+                        cellHeight = cellHeight,
                         row = row,
                         col = col,
                         textMeasurer = textMeasurer,
@@ -108,17 +122,17 @@ fun GridOverlay(
         }
 
         drawRect(
-            color = Color("#${settings.gridCursorLinesHex}".toColorInt()),
+            color = lineColor,
             topLeft = Offset(grid.x, grid.y),
             size = Size(grid.width, grid.height),
-            style = Stroke(width = settings.gridCursorLineWidth.toFloat()),
+            style = perimeter,
         )
 
         if (shouldShowGridLines) {
             drawGridLines(
                 grid = grid,
-                gridBorderColor = Color("#${settings.gridCursorLinesHex}".toColorInt()),
-                gridStrokeWidth = settings.gridCursorLineWidth.toFloat() * 6,
+                gridBorderColor = lineColor,
+                gridStrokeWidth = perimeter.width * 6,
             )
         }
     }
@@ -126,13 +140,14 @@ fun GridOverlay(
 
 private fun DrawScope.drawCell(
     grid: Grid,
-    row: Int, col: Int,
+    cellWidth: Float,
+    cellHeight: Float,
+    row: Int,
+    col: Int,
     textMeasurer: TextMeasurer,
     textStyle: TextStyle,
     gridNumbers: Array<Array<Int>>,
 ) {
-    val (cellWidth, cellHeight) = grid.getCellSize()
-
     val left = grid.x + (col * cellWidth)
     val top = grid.y + (row * cellHeight)
 

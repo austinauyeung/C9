@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gesture_behavior">Behavior</string>
+    <string name="gesture_duration_ms">%1$s ms</string>
+    <string name="gesture_axis_percent">%1$s%% of axis at most</string>
+
+    <string name="gesture_style">Gesture Style</string>
+    <string name="gesture_fixed_1_description">Fixed distance, implementation 1</string>
+    <string name="gesture_fixed_2_description">Fixed distance, implementation 2</string>
+    <string name="gesture_inertia_description">Momentum-based</string>
+    <string name="gesture_fixed_1">Fixed 1</string>
+    <string name="gesture_fixed_2">Fixed 2</string>
+    <string name="gesture_inertia">Inertia</string>
+    <string name="gesture_visualization_category">Visualization</string>
+    <string name="gesture_visualization">Gesture Visualization</string>
+    <string name="gesture_visualization_description">Show gestures on screen</string>
+    <string name="gesture_visualization_size">Gesture Visualization Size</string>
+
+    <string name="gesture_natural_scrolling">Natural Scrolling</string>
+    <string name="gesture_natural_scrolling_description">Use content-based scrolling instead of standard scrolling</string>
+    <string name="gesture_scroll_duration">Scroll Duration</string>
+    <string name="gesture_scroll_distance">Scroll Distance</string>
+    <string name="gesture_advanced_scrolling">Advanced Scrolling</string>
+    <string name="gesture_advanced_scrolling_description">Enable advanced scrolling settings</string>
+    <string name="gesture_continuous_scrolling">Continuous Scrolling (Accelerated)</string>
+    <string name="gesture_continuous_scroll_duration">Continuous Scroll Duration</string>
+    <string name="gesture_continuous_scroll_distance">Continuous Scroll Distance</string>
+    <string name="gesture_acceleration_start">Acceleration Start</string>
+    <string name="gesture_acceleration_duration">Acceleration Duration</string>
+    <string name="gesture_edge_scrolling">Edge Scrolling (Decelerated)</string>
+    <string name="gesture_edge_scroll_duration">Edge Scroll Duration</string>
+    <string name="gesture_edge_scroll_distance">Edge Scroll Distance</string>
+
+    <string name="gesture_zoom_duration">Zoom Duration</string>
+    <string name="gesture_zoom_distance">Zoom Distance</string>
+
+    <string name="autohide_locations">Locations</string>
+    <string name="autohide_text_fields">Text Fields</string>
+    <string name="autohide_text_fields_description">Hide on keyboard open, restore on keyboard close</string>
+    <string name="autohide_lock_screen">Lock Screen</string>
+    <string name="autohide_lock_screen_description">Hide on device lock, restore on device unlock</string>
+    <string name="autohide_applications">Applications</string>
+    <string name="autohide_application_list_type">Application List Type</string>
+    <string name="autohide_allow_list_description">Auto-show for selected apps, auto-hide elsewhere</string>
+    <string name="autohide_deny_list_description">Auto-hide for selected apps, auto-show elsewhere</string>
+    <string name="autohide_allow">Allow</string>
+    <string name="autohide_deny">Deny</string>
+    <string name="autohide_show_in_apps">Auto-show in specific apps</string>
+    <string name="autohide_hide_in_apps">Auto-hide in specific apps</string>
+</resources>

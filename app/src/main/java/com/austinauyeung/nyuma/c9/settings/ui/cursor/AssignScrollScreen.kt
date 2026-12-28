@@ -1,176 +1,91 @@
 package com.austinauyeung.nyuma.c9.settings.ui.cursor
 
-import KeyCaptureOverlay
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.austinauyeung.nyuma.c9.R
+import com.austinauyeung.nyuma.c9.core.domain.ScrollDirection
+import com.austinauyeung.nyuma.c9.core.ui.KeyCaptureOverlay
+import com.austinauyeung.nyuma.c9.core.ui.keyCaptureFeedback
+import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 import com.austinauyeung.nyuma.c9.settings.ui.ClearKeyPreferenceItem
 import com.austinauyeung.nyuma.c9.settings.ui.PreferenceCategory
 import com.austinauyeung.nyuma.c9.settings.ui.SetKeyPreferenceItem
+import com.austinauyeung.nyuma.c9.settings.ui.SettingsPage
 import com.austinauyeung.nyuma.c9.settings.ui.SettingsState
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AssignScrollScreen(
     settingsState: SettingsState,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
 ) {
-    val uiState by settingsState.uiState.collectAsState()
-    var showScrollUpCaptureOverlay by remember { mutableStateOf(false) }
-    var showScrollDownCaptureOverlay by remember { mutableStateOf(false) }
-    var showScrollLeftCaptureOverlay by remember { mutableStateOf(false) }
-    var showScrollRightCaptureOverlay by remember { mutableStateOf(false) }
+    val settings = settingsState.uiState.collectAsState().value.settings
+    var capturing by remember { mutableStateOf<ScrollDirection?>(null) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Assign Scroll Buttons") },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                        )
-                    }
-                },
+    SettingsPage(R.string.settings_assign_scroll_buttons, onNavigateBack) {
+        PreferenceCategory(title = stringResource(R.string.settings_reset)) {
+            ClearKeyPreferenceItem(
+                title = stringResource(R.string.settings_reset_scroll_buttons),
+                mode = stringResource(R.string.settings_scroll_buttons),
+                onClearKey = settingsState::resetScrollKeys,
             )
-        },
-    ) { paddingValues ->
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-                    .verticalScroll(rememberScrollState()),
-        ) {
-            PreferenceCategory(title = "Reset") {
-                ClearKeyPreferenceItem(
-                    title = "Reset Scroll Buttons",
-                    mode = "scroll buttons",
-                    onClearKey = {
-                        settingsState.resetScrollKeys()
+        }
+
+        PreferenceCategory(title = stringResource(R.string.settings_assign)) {
+            for (direction in ScrollDirection.entries) {
+                val title = when (direction) {
+                    ScrollDirection.UP -> R.string.settings_scroll_up_key
+                    ScrollDirection.DOWN -> R.string.settings_scroll_down_key
+                    ScrollDirection.LEFT -> R.string.settings_scroll_left_key
+                    ScrollDirection.RIGHT -> R.string.settings_scroll_right_key
+                }
+                SetKeyPreferenceItem(
+                    title = stringResource(title),
+                    currentKeyCode = settings.scrollKey(direction),
+                    onCaptureKey = {
+                        settingsState.requestHideAllOverlays()
+                        capturing = direction
                     },
                 )
             }
 
-            PreferenceCategory(title = "Assign") {
-                SetKeyPreferenceItem(
-                    title = "Set Scroll Up Key",
-                    currentKeyCode = uiState.scrollUpKey,
-                    onCaptureKey = {
-                        settingsState.requestHideAllOverlays()
-                        showScrollUpCaptureOverlay = true
+            capturing?.let { direction ->
+                KeyCaptureOverlay(
+                    restrictedKeys = settings.restrictedScrollKeys(direction),
+                    reservedKeys = emptyMap(),
+                    onKeySelected = { key ->
+                        when (direction) {
+                            ScrollDirection.UP -> settingsState.updateScrollUpKey(key)
+                            ScrollDirection.DOWN -> settingsState.updateScrollDownKey(key)
+                            ScrollDirection.LEFT -> settingsState.updateScrollLeftKey(key)
+                            ScrollDirection.RIGHT -> settingsState.updateScrollRightKey(key)
+                        }
                     },
+                    onDismiss = { capturing = null },
+                    showToast = keyCaptureFeedback(),
                 )
-
-                if (showScrollUpCaptureOverlay) {
-                    KeyCaptureOverlay(
-                        restrictedKeys = setOf(
-                            uiState.gridActivationKey,
-                            uiState.cursorActivationKey,
-                            uiState.scrollDownKey,
-                            uiState.scrollLeftKey,
-                            uiState.scrollRightKey
-                        ),
-                        reservedKeys = emptyMap(),
-                        onKeySelected = { settingsState.updateScrollUpKey(it) },
-                        onDismiss = { showScrollUpCaptureOverlay = false },
-                        showToast = { message -> settingsState.showToast(message) },
-                    )
-                }
-
-                SetKeyPreferenceItem(
-                    title = "Set Scroll Down Key",
-                    currentKeyCode = uiState.scrollDownKey,
-                    onCaptureKey = {
-                        settingsState.requestHideAllOverlays()
-                        showScrollDownCaptureOverlay = true
-                    },
-                )
-
-                if (showScrollDownCaptureOverlay) {
-                    KeyCaptureOverlay(
-                        restrictedKeys = setOf(
-                            uiState.gridActivationKey,
-                            uiState.cursorActivationKey,
-                            uiState.scrollUpKey,
-                            uiState.scrollLeftKey,
-                            uiState.scrollRightKey
-                        ),
-                        reservedKeys = emptyMap(),
-                        onKeySelected = { settingsState.updateScrollDownKey(it) },
-                        onDismiss = { showScrollDownCaptureOverlay = false },
-                        showToast = { message -> settingsState.showToast(message) },
-                    )
-                }
-
-                SetKeyPreferenceItem(
-                    title = "Set Scroll Left Key",
-                    currentKeyCode = uiState.scrollLeftKey,
-                    onCaptureKey = {
-                        settingsState.requestHideAllOverlays()
-                        showScrollLeftCaptureOverlay = true
-                    },
-                )
-
-                if (showScrollLeftCaptureOverlay) {
-                    KeyCaptureOverlay(
-                        restrictedKeys = setOf(
-                            uiState.gridActivationKey,
-                            uiState.cursorActivationKey,
-                            uiState.scrollUpKey,
-                            uiState.scrollDownKey,
-                            uiState.scrollRightKey
-                        ),
-                        reservedKeys = emptyMap(),
-                        onKeySelected = { settingsState.updateScrollLeftKey(it) },
-                        onDismiss = { showScrollLeftCaptureOverlay = false },
-                        showToast = { message -> settingsState.showToast(message) },
-                    )
-                }
-
-                SetKeyPreferenceItem(
-                    title = "Set Scroll Right Key",
-                    currentKeyCode = uiState.scrollRightKey,
-                    onCaptureKey = {
-                        settingsState.requestHideAllOverlays()
-                        showScrollRightCaptureOverlay = true
-                    },
-                )
-
-                if (showScrollRightCaptureOverlay) {
-                    KeyCaptureOverlay(
-                        restrictedKeys = setOf(
-                            uiState.gridActivationKey,
-                            uiState.cursorActivationKey,
-                            uiState.scrollUpKey,
-                            uiState.scrollDownKey,
-                            uiState.scrollLeftKey
-                        ),
-                        reservedKeys = emptyMap(),
-                        onKeySelected = { settingsState.updateScrollRightKey(it) },
-                        onDismiss = { showScrollRightCaptureOverlay = false },
-                        showToast = { message -> settingsState.showToast(message) },
-                    )
-                }
             }
         }
     }
 }
+
+private fun OverlaySettings.scrollKey(direction: ScrollDirection): Int =
+    when (direction) {
+        ScrollDirection.UP -> scrollUpKey
+        ScrollDirection.DOWN -> scrollDownKey
+        ScrollDirection.LEFT -> scrollLeftKey
+        ScrollDirection.RIGHT -> scrollRightKey
+    }
+
+internal fun OverlaySettings.restrictedScrollKeys(direction: ScrollDirection): Set<Int> =
+    buildSet {
+        add(gridActivationKey)
+        add(cursorActivationKey)
+        for (other in ScrollDirection.entries) {
+            if (other != direction) add(scrollKey(other))
+        }
+    }

@@ -2,6 +2,7 @@ package com.austinauyeung.nyuma.c9.core.util
 
 import android.view.KeyEvent
 import android.view.Surface
+import com.austinauyeung.nyuma.c9.core.constants.GridConstants
 
 object OrientationUtil {
     enum class Orientation {
@@ -19,6 +20,12 @@ object OrientationUtil {
             Surface.ROTATION_270 -> Orientation.LANDSCAPE_RIGHT
             else -> Orientation.PORTRAIT
         }
+    }
+
+    fun rotatedKey(key: Int, orientation: Orientation): Int = when {
+        isDpadDirection(key) -> mapDPadKey(key, orientation)
+        isNumberKey(key) -> mapNumberKey(key, orientation)
+        else -> key
     }
 
     fun mapDPadKey(keyCode: Int, orientation: Orientation): Int {
@@ -95,28 +102,14 @@ object OrientationUtil {
     }
 
     fun getRotatedGridNumbers(orientation: Orientation): Array<Array<Int>> {
-        return when (orientation) {
-            Orientation.PORTRAIT -> arrayOf(
-                arrayOf(1, 2, 3),
-                arrayOf(4, 5, 6),
-                arrayOf(7, 8, 9)
-            )
-            Orientation.LANDSCAPE_RIGHT -> arrayOf(
-                arrayOf(7, 4, 1),
-                arrayOf(8, 5, 2),
-                arrayOf(9, 6, 3)
-            )
-            Orientation.PORTRAIT_UPSIDE_DOWN -> arrayOf(
-                arrayOf(9, 8, 7),
-                arrayOf(6, 5, 4),
-                arrayOf(3, 2, 1)
-            )
-            Orientation.LANDSCAPE_LEFT -> arrayOf(
-                arrayOf(3, 6, 9),
-                arrayOf(2, 5, 8),
-                arrayOf(1, 4, 7)
-            )
+        val size = GridConstants.DIMENSION
+        val numbers = Array(size) { Array(size) { 0 } }
+        // Each cell displays the physical digit that selects it.
+        for (key in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9) {
+            val cell = mapNumberKey(key, orientation) - KeyEvent.KEYCODE_1
+            numbers[cell / size][cell % size] = key - KeyEvent.KEYCODE_1 + 1
         }
+        return numbers
     }
 
     fun isDpadDirection(keyCode: Int): Boolean {

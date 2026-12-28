@@ -5,7 +5,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 
 object GestureUtility {
     fun launchContinuousGesture(
@@ -13,13 +16,14 @@ object GestureUtility {
         gestureManager: GestureManager,
         initialDelay: Long,
         condition: () -> Boolean,
-        action: suspend () -> Unit
+        action: suspend () -> Boolean
     ): Job {
         return backgroundScope.launch {
             delay(initialDelay)
-            while (condition()) {
-                gestureManager.isReady.first { it }
-                action()
+            while (isActive && condition()) {
+                if (withTimeoutOrNull(5_000L) { gestureManager.isReady.first { it } } == null) break
+                if (!isActive || !condition() || !action()) break
+                yield()
             }
         }
     }

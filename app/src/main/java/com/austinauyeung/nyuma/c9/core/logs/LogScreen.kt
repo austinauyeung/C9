@@ -30,6 +30,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,7 +50,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.austinauyeung.nyuma.c9.C9
 import com.austinauyeung.nyuma.c9.core.util.SystemInfoUtil
-import com.austinauyeung.nyuma.c9.settings.repository.SettingsRepositoryImpl
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Basic console for real-time logs.
@@ -58,7 +67,32 @@ fun LogScreen(
     val listState = rememberLazyListState()
     val context = LocalContext.current
 
-    LaunchedEffect(logs.size) {
+    val scope = rememberCoroutineScope()
+    var confirmCopy by remember { mutableStateOf(false) }
+
+    fun copy(redact: Boolean) {
+        confirmCopy = false
+        scope.launch {
+            try {
+                copyLogsToClipboard(context, logs, redact)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Toast.makeText(context, "Could not copy diagnostics", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    if (confirmCopy) {
+        AlertDialog(
+            onDismissRequest = { confirmCopy = false },
+            title = { Text("Copy diagnostics?") },
+            text = { Text("Full logs may contain key presses, paths and app names. A redacted copy omits settings and message text.") },
+            confirmButton = { TextButton(onClick = { copy(true) }) { Text("Copy redacted") } },
+            dismissButton = { TextButton(onClick = { copy(false) }) { Text("Copy full logs") } },
+        )
+    }
+
+    LaunchedEffect(logs.lastOrNull()?.id) {
         if (logs.isNotEmpty()) {
             listState.animateScrollToItem(logs.size - 1)
         }
@@ -90,7 +124,7 @@ fun LogScreen(
                 modifier = Modifier.fillMaxSize(),
                 userScrollEnabled = false
             ) {
-                items(logs) { logEntry ->
+                items(logs, key = { it.id }) { logEntry ->
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -108,7 +142,7 @@ fun LogScreen(
             }
 
             Button(
-                onClick = { copyLogsToClipboard(context, logs) },
+                onClick = { confirmCopy = true },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(8.dp),
@@ -154,40 +188,24 @@ private fun formatLogEntry(logEntry: LogManager.LogEntry): AnnotatedString {
     }
 }
 
-private fun copyLogsToClipboard(context: Context, logs: List<LogManager.LogEntry>) {
-    val clipboard = ContextCompat.getSystemService(context, ClipboardManager::class.java)
-
-    val formattedLogs = buildString {
-        append("--- SYSTEM INFORMATION ---\n")
-        append(SystemInfoUtil.getDeviceInfo(context))
-        append("\n\n")
-
-        append("--- USER SETTINGS ---\n")
-        try {
-            val settingsRepository = C9.getInstance().settingsRepository
-            if (settingsRepository is SettingsRepositoryImpl) {
-                append(settingsRepository.exportSettings())
-            } else {
-                append("Settings repository not available")
+private suspend fun copyLogsToClipboard(context: Context, logs: List<LogManager.LogEntry>, redact: Boolean) {
+    val formattedLogs = withContext(Dispatchers.IO) {
+        buildString {
+            appendLine("--- SYSTEM INFORMATION ---")
+            appendLine(SystemInfoUtil.getDeviceInfo(context))
+            if (!redact) {
+                appendLine("\n--- USER SETTINGS ---")
+                appendLine(C9.getInstance().settingsRepository.exportSettings())
             }
-        } catch (e: Exception) {
-            append("Failed to export settings: ${e.message}")
-        }
-        append("\n")
-
-        append("--- LOG ENTRIES ---\n")
-        logs.forEach { log ->
-            append("[${log.formattedTimestamp()}]")
-            append(" ")
-            append("[${log.level.name.first()}]")
-            append(" ")
-            append(log.message)
-            append("\n")
+            appendLine("\n--- LOG ENTRIES ---")
+            logs.forEach { log ->
+                val message = if (redact) "[redacted]" else log.message
+                appendLine("[${log.formattedTimestamp()}] [${log.level.name.first()}] $message")
+            }
         }
     }
 
-    val clip = ClipData.newPlainText("Logs with system info", formattedLogs)
-    clipboard?.setPrimaryClip(clip)
-
+    val clipboard = checkNotNull(ContextCompat.getSystemService(context, ClipboardManager::class.java))
+    clipboard.setPrimaryClip(ClipData.newPlainText("Logs with system info", formattedLogs))
     Toast.makeText(context, "Logs copied", Toast.LENGTH_SHORT).show()
 }

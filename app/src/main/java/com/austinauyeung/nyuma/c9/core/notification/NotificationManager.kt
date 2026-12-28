@@ -1,10 +1,13 @@
 package com.austinauyeung.nyuma.c9.core.notification
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.austinauyeung.nyuma.c9.R
@@ -18,11 +21,25 @@ import com.austinauyeung.nyuma.c9.settings.ui.SettingsActivity
 class NotificationManager(private val context: Context) {
 
     companion object {
-        private const val CHANNEL_ID = "cursor_active_channel"
+        internal const val CHANNEL_ID = "cursor_active_channel"
         private const val NOTIFICATION_ID = 1001
+
+        internal fun access(context: Context): NotificationAccess {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) return NotificationAccess.PERMISSION_REQUIRED
+            val manager = context.getSystemService(NotificationManager::class.java)
+            if (!manager.areNotificationsEnabled()) return NotificationAccess.APP_DISABLED
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                manager.getNotificationChannel(CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
+            ) return NotificationAccess.CHANNEL_DISABLED
+            return NotificationAccess.ALLOWED
+        }
     }
 
     private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private var displayedMode: ModeCoordinator.OverlayMode? = null
 
     init {
         createNotificationChannel()
@@ -47,6 +64,13 @@ class NotificationManager(private val context: Context) {
 
     fun showNotification(mode: ModeCoordinator.OverlayMode) {
         try {
+            if (access(context) != NotificationAccess.ALLOWED) {
+                hideNotification()
+                return
+            }
+            if (displayedMode == mode && notificationManager.activeNotifications.any { it.id == NOTIFICATION_ID }) {
+                return
+            }
             val (title, text, icon) = when (mode) {
                 ModeCoordinator.OverlayMode.GRID -> Triple(
                     "Grid Cursor Active",
@@ -77,8 +101,7 @@ class NotificationManager(private val context: Context) {
                 context,
                 0,
                 settingsIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
@@ -94,6 +117,7 @@ class NotificationManager(private val context: Context) {
                 .build()
 
             notificationManager.notify(NOTIFICATION_ID, notification)
+            displayedMode = mode
             Logger.d("Cursor notification shown for mode: $mode")
 
         } catch (e: Exception) {
@@ -102,6 +126,7 @@ class NotificationManager(private val context: Context) {
     }
 
     fun hideNotification() {
+        displayedMode = null
         try {
             notificationManager.cancel(NOTIFICATION_ID)
             Logger.d("Cursor notification hidden")
@@ -114,3 +139,5 @@ class NotificationManager(private val context: Context) {
         hideNotification()
     }
 }
+
+internal enum class NotificationAccess { ALLOWED, PERMISSION_REQUIRED, APP_DISABLED, CHANNEL_DISABLED }

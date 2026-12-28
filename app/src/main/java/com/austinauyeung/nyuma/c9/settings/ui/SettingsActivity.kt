@@ -7,13 +7,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.core.app.ActivityOptionsCompat
-import androidx.lifecycle.ViewModelProvider
 import com.austinauyeung.nyuma.c9.C9
-import com.austinauyeung.nyuma.c9.core.ui.AppTheme
 import com.austinauyeung.nyuma.c9.settings.ui.autohide.AutoHideSettingsActivity
 import com.austinauyeung.nyuma.c9.settings.ui.cursor.CursorSettingsActivity
 import com.austinauyeung.nyuma.c9.settings.ui.gesture.CommonGestureSettingsActivity
@@ -37,20 +34,13 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val factory =
-            SettingsState.Factory(
-                C9.getInstance().settingsRepository,
-            )
-        settingsState = ViewModelProvider(this, factory)[SettingsState::class.java]
-        settingsState.setToastFunction { message ->
-            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-        }
+        settingsState = obtainSettings()
 
         registerAccessibilitySettingsObserver()
         checkAccessibilityServiceStatus()
 
         setContent {
-            AppTheme {
+            SettingsContent(settingsState) {
                 SettingsScreen(
                     settingsState = settingsState,
                     onNavigateToGridSettings = { startCustomActivity(this, GridSettingsActivity::class.java) },

@@ -89,95 +89,119 @@ data class OverlaySettings(
     companion object {
         val DEFAULT = OverlaySettings()
         const val KEY_NONE = ApplicationConstants.OVERLAY_DISABLED
-        val RESTRICTED_KEYS = emptySet<Int>()
+        internal const val DUPLICATE_KEY = "Grid and cursor activation keys must be different"
+        private val hexColor = Regex("[0-9a-fA-F]{6}([0-9a-fA-F]{2})?")
     }
 
-    private fun isValidRemappableKey(keyCode: Int): Boolean {
-        if (keyCode == KEY_NONE) return true
-        return keyCode !in RESTRICTED_KEYS
-    }
+    val hasKeyConflict: Boolean
+        get() = gridActivationKey != KEY_NONE && gridActivationKey == cursorActivationKey
 
     fun validate(): ValidationResult {
-        val errors =
-            buildList {
-                if (gridLevels !in GridConstants.MIN_LEVELS..GridConstants.MAX_LEVELS) {
-                    add("Grid levels must be between ${GridConstants.MIN_LEVELS} and ${GridConstants.MAX_LEVELS}")
-                }
-
-                if (gridCursorLineWidth !in GridConstants.GRID_LINE_MIN_WIDTH..GridConstants.GRID_LINE_MAX_WIDTH) {
-                    add("Grid cursor line width must be between ${GridConstants.GRID_LINE_MIN_WIDTH} and ${GridConstants.GRID_LINE_MAX_WIDTH}")
-                }
-
-                if (gridCursorFontSize !in GridConstants.GRID_MIN_FONT_SIZE..GridConstants.GRID_MAX_FONT_SIZE) {
-                    add("Grid cursor font size must be between ${GridConstants.GRID_MIN_FONT_SIZE} and ${GridConstants.GRID_MAX_FONT_SIZE}")
-                }
-
-                if (!isValidRemappableKey(gridActivationKey)) {
-                    add("Invalid grid activation key: $gridActivationKey")
-                }
-
-                if (!isValidRemappableKey(cursorActivationKey)) {
-                    add("Invalid cursor activation key: $cursorActivationKey")
-                }
-
-                if (gridActivationKey != KEY_NONE && cursorActivationKey != KEY_NONE &&
-                    gridActivationKey == cursorActivationKey
-                ) {
-                    add("Grid and cursor activation keys must be different")
-                }
-
-                if (continuousScrollDuration > scrollDuration) {
-                    add("For acceleration, continuous scroll duration should be less than scroll duration")
-                }
-
-                if (continuousScrollMultiplier < scrollMultiplier) {
-                    add("For acceleration, continuous scroll multiplier should be greater than scroll multiplier")
-                }
-
-                if (edgeScrollDuration < scrollDuration) {
-                    add("For deceleration, edge scroll duration should be greater than scroll duration")
-                }
-
-                if (edgeScrollMultiplier > scrollMultiplier) {
-                    add("For deceleration, edge scroll multiplier should be less than scroll multiplier")
-                }
-            }
-
+        val errors = mutableListOf<String>()
+        sanitized { errors.add(it) }
         return ValidationResult(errors.isEmpty(), errors)
     }
 
-    fun sanitized(): OverlaySettings {
+    // When reading a legacy duplicate, retain the grid binding (it handles input first).
+    // The repository rejects newly conflicting edits rather than replacing either mapping.
+    fun sanitized(report: (String) -> Unit = {}): OverlaySettings {
+        fun <T : Comparable<T>> T.bound(min: T, max: T, name: String): T {
+            val bounded = coerceIn(min, max)
+            if (bounded != this) report(name)
+            return bounded
+        }
+
+        fun Float.finiteOr(fallback: Float, name: String): Float {
+            if (isFinite()) return this
+            report(name)
+            return fallback
+        }
+
+        fun String.colorOr(fallback: String, name: String): String {
+            if (hexColor.matches(this)) return this
+            report(name)
+            return fallback
+        }
+
+        val duration = scrollDuration.bound(
+            GestureConstants.MIN_SCROLL_DURATION, GestureConstants.MAX_SCROLL_DURATION, "Scroll duration"
+        )
+        val distance = scrollMultiplier.finiteOr(DEFAULT.scrollMultiplier, "Scroll distance").bound(
+            GestureConstants.MIN_SCROLL_MULTIPLIER, GestureConstants.MAX_SCROLL_MULTIPLIER, "Scroll distance"
+        )
+        val gridKey = gridActivationKey.takeIf { it >= 0 || it == KEY_NONE }
+        val cursorKey = cursorActivationKey.takeIf { it >= 0 || it == KEY_NONE }
+        if (gridKey == null) report("Grid activation key")
+        if (cursorKey == null) report("Cursor activation key")
+        if (hasKeyConflict) report(DUPLICATE_KEY)
+
         return copy(
-            gridLevels = gridLevels.coerceIn(GridConstants.MIN_LEVELS, GridConstants.MAX_LEVELS),
-            gridCursorLineWidth = gridCursorLineWidth.coerceIn(GridConstants.GRID_LINE_MIN_WIDTH, GridConstants.GRID_LINE_MAX_WIDTH),
-            gridCursorFontSize = gridCursorFontSize.coerceIn(GridConstants.GRID_MIN_FONT_SIZE, GridConstants.GRID_MAX_FONT_SIZE),
-            cursorSpeed = cursorSpeed.coerceIn(
-                CursorConstants.MIN_SPEED,
-                CursorConstants.MAX_SPEED
+            activationDuration = activationDuration.bound(
+                ApplicationConstants.MIN_ACTIVATION_HOLD_DURATION,
+                ApplicationConstants.MAX_ACTIVATION_HOLD_DURATION,
+                "Activation duration",
             ),
-            cursorAcceleration = cursorAcceleration.coerceIn(
-                CursorConstants.MAX_ACCELERATION,
-                CursorConstants.MAX_ACCELERATION
+            gridLevels = gridLevels.bound(GridConstants.MIN_LEVELS, GridConstants.MAX_LEVELS, "Grid levels"),
+            gridCursorLineWidth = gridCursorLineWidth.bound(
+                GridConstants.GRID_LINE_MIN_WIDTH, GridConstants.GRID_LINE_MAX_WIDTH, "Grid line width"
             ),
-            cursorSize = cursorSize.coerceIn(CursorConstants.MIN_SIZE, CursorConstants.MAX_SIZE),
-            gridActivationKey = if (isValidRemappableKey(gridActivationKey)) gridActivationKey else KEY_NONE,
-            cursorActivationKey = if (isValidRemappableKey(cursorActivationKey)) cursorActivationKey else KEY_NONE,
-            continuousScrollDuration = continuousScrollDuration.coerceIn(
-                GestureConstants.MIN_SCROLL_DURATION,
-                scrollDuration
+            gridCursorFontSize = gridCursorFontSize.bound(
+                GridConstants.GRID_MIN_FONT_SIZE, GridConstants.GRID_MAX_FONT_SIZE, "Grid font size"
             ),
-            continuousScrollMultiplier = continuousScrollMultiplier.coerceIn(
-                scrollMultiplier,
-                GestureConstants.MAX_SCROLL_MULTIPLIER
+            visualSize = visualSize.bound(GestureConstants.MIN_SIZE, GestureConstants.MAX_SIZE, "Gesture size"),
+            cursorSpeed = cursorSpeed.bound(CursorConstants.MIN_SPEED, CursorConstants.MAX_SPEED, "Cursor speed"),
+            cursorAcceleration = cursorAcceleration.bound(
+                CursorConstants.MIN_ACCELERATION, CursorConstants.MAX_ACCELERATION, "Cursor acceleration"
             ),
-            edgeScrollDuration = edgeScrollDuration.coerceIn(
-                scrollDuration,
-                GestureConstants.MAX_SCROLL_DURATION
+            cursorSize = cursorSize.bound(CursorConstants.MIN_SIZE, CursorConstants.MAX_SIZE, "Cursor size"),
+            cursorAccelerationStart = cursorAccelerationStart.bound(
+                GestureConstants.MIN_ACCELERATION_START, GestureConstants.MAX_ACCELERATION_START, "Acceleration start"
             ),
-            edgeScrollMultiplier = edgeScrollMultiplier.coerceIn(
-                GestureConstants.MIN_SCROLL_MULTIPLIER,
-                scrollMultiplier
-            )
+            cursorAccelerationDuration = cursorAccelerationDuration.bound(
+                GestureConstants.MIN_ACCELERATION_DURATION, GestureConstants.MAX_ACCELERATION_DURATION, "Acceleration duration"
+            ),
+            gridActivationKey = gridKey ?: KEY_NONE,
+            cursorActivationKey = if (hasKeyConflict) KEY_NONE else cursorKey ?: KEY_NONE,
+            scrollDuration = duration,
+            scrollMultiplier = distance,
+            continuousScrollDuration = continuousScrollDuration.bound(
+                GestureConstants.MIN_SCROLL_DURATION, duration, "Continuous scroll duration"
+            ),
+            continuousScrollMultiplier = continuousScrollMultiplier
+                .finiteOr(DEFAULT.continuousScrollMultiplier, "Continuous scroll distance")
+                .bound(distance, GestureConstants.MAX_SCROLL_MULTIPLIER, "Continuous scroll distance"),
+            continuousScrollAccelerationStart = continuousScrollAccelerationStart.bound(
+                GestureConstants.MIN_ACCELERATION_START, GestureConstants.MAX_MAX_ACCELERATION_START,
+                "Continuous scroll acceleration start",
+            ),
+            continuousScrollAccelerationDuration = continuousScrollAccelerationDuration.bound(
+                GestureConstants.MIN_ACCELERATION_DURATION, GestureConstants.MAX_MAX_ACCELERATION_DURATION,
+                "Continuous scroll acceleration duration",
+            ),
+            edgeScrollDuration = edgeScrollDuration.bound(
+                duration, GestureConstants.MAX_SCROLL_DURATION, "Edge scroll duration"
+            ),
+            edgeScrollMultiplier = edgeScrollMultiplier
+                .finiteOr(DEFAULT.edgeScrollMultiplier, "Edge scroll distance")
+                .bound(GestureConstants.MIN_SCROLL_MULTIPLIER, distance, "Edge scroll distance"),
+            edgeScrollAccelerationStart = edgeScrollAccelerationStart.bound(
+                GestureConstants.MIN_ACCELERATION_START, GestureConstants.MAX_MAX_ACCELERATION_START,
+                "Edge scroll acceleration start",
+            ),
+            edgeScrollAccelerationDuration = edgeScrollAccelerationDuration.bound(
+                GestureConstants.MIN_ACCELERATION_DURATION, GestureConstants.MAX_MAX_ACCELERATION_DURATION,
+                "Edge scroll acceleration duration",
+            ),
+            zoomDuration = zoomDuration.bound(
+                GestureConstants.MIN_ZOOM_DURATION, GestureConstants.MAX_ZOOM_DURATION, "Zoom duration"
+            ),
+            zoomFactor = zoomFactor.finiteOr(DEFAULT.zoomFactor, "Zoom factor").bound(
+                GestureConstants.MIN_ZOOM_DISTANCE_FACTOR, GestureConstants.MAX_ZOOM_DISTANCE_FACTOR, "Zoom factor"
+            ),
+            standardCursorHex = standardCursorHex.colorOr(DEFAULT.standardCursorHex, "Cursor color"),
+            gridCursorBackgroundHex = gridCursorBackgroundHex.colorOr(DEFAULT.gridCursorBackgroundHex, "Grid background"),
+            gridCursorLinesHex = gridCursorLinesHex.colorOr(DEFAULT.gridCursorLinesHex, "Grid lines"),
+            gridCursorNumbersHex = gridCursorNumbersHex.colorOr(DEFAULT.gridCursorNumbersHex, "Grid numbers"),
         )
     }
 

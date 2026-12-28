@@ -1,3 +1,5 @@
+package com.austinauyeung.nyuma.c9.core.ui
+
 import android.view.KeyEvent
 import android.widget.Toast
 import androidx.compose.foundation.focusable
@@ -16,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -26,10 +29,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.austinauyeung.nyuma.c9.R
 import kotlinx.coroutines.delay
+
+@Composable
+internal fun keyCaptureFeedback(): (String) -> Unit {
+    val context = LocalContext.current
+    return { message -> Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
+}
 
 /**
  * Renders UI for capturing activation key.
@@ -37,7 +48,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun KeyCaptureOverlay(
     restrictedKeys: Set<Int>,
-    reservedKeys: Map<Int, String>,
+    reservedKeys: Map<Int, Int?>,
     onKeySelected: (Int) -> Unit,
     onDismiss: () -> Unit,
     showToast: (String) -> Unit = {},
@@ -45,8 +56,9 @@ fun KeyCaptureOverlay(
     val context = LocalContext.current
     var timeoutSecondsRemaining by remember { mutableFloatStateOf(10.0f) }
     val focusRequester = remember { FocusRequester() }
-    val progress = timeoutSecondsRemaining / 10f
-    val displaySeconds = timeoutSecondsRemaining.toInt().coerceAtLeast(0)
+    val displaySeconds by remember {
+        derivedStateOf { timeoutSecondsRemaining.toInt().coerceAtLeast(0) }
+    }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -60,7 +72,7 @@ fun KeyCaptureOverlay(
             val elapsedTime = System.currentTimeMillis() - startTime
 
             if (elapsedTime >= totalDuration) {
-                Toast.makeText(context, "No key set", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, R.string.general_key_missing, Toast.LENGTH_SHORT).show()
                 onDismiss()
                 break
             }
@@ -96,21 +108,20 @@ fun KeyCaptureOverlay(
                         if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                             when (val keyCode = keyEvent.nativeKeyEvent.keyCode) {
                                 in restrictedKeys -> showToast(
-                                    "Invalid key: ${
-                                        KeyEvent.keyCodeToString(
-                                            keyCode
-                                        )
-                                    }"
+                                    context.getString(
+                                        R.string.general_key_invalid,
+                                        KeyEvent.keyCodeToString(keyCode),
+                                    )
                                 )
 
                                 in reservedKeys.keys -> {
                                     onKeySelected(keyCode)
-                                    showToast("Overriding reserved key")
+                                    showToast(context.getString(R.string.general_key_override))
                                 }
 
                                 else -> {
                                     onKeySelected(keyCode)
-                                    showToast("Key set")
+                                    showToast(context.getString(R.string.general_key_set))
                                 }
                             }
 
@@ -123,7 +134,7 @@ fun KeyCaptureOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "Waiting for key press...",
+                    text = stringResource(R.string.general_key_wait),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -135,14 +146,14 @@ fun KeyCaptureOverlay(
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(
-                        progress = { progress },
+                        progress = { timeoutSecondsRemaining / 10f },
                         modifier = Modifier.size(56.dp),
                         color = MaterialTheme.colorScheme.primary,
                         strokeWidth = 6.dp,
                     )
 
                     Text(
-                        text = "$displaySeconds",
+                        text = displaySeconds.toString(),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )

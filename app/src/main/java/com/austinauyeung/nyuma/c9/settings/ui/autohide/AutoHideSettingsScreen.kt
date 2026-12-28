@@ -1,108 +1,80 @@
 package com.austinauyeung.nyuma.c9.settings.ui.autohide
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import com.austinauyeung.nyuma.c9.R
 import com.austinauyeung.nyuma.c9.settings.domain.AppListType
 import com.austinauyeung.nyuma.c9.settings.ui.DropdownPreferenceItem
 import com.austinauyeung.nyuma.c9.settings.ui.PreferenceCategory
+import com.austinauyeung.nyuma.c9.settings.ui.SettingsPage
 import com.austinauyeung.nyuma.c9.settings.ui.SettingsState
 import com.austinauyeung.nyuma.c9.settings.ui.SimplePreferenceItem
 import com.austinauyeung.nyuma.c9.settings.ui.SwitchPreferenceItem
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AutoHideSettingsScreen(
     settingsState: SettingsState,
     onNavigateBack: () -> Unit,
     onNavigateToAutoHideAppsScreen: () -> Unit
 ) {
-    val uiState by settingsState.uiState.collectAsState()
+    val uiState = settingsState.uiState.collectAsState().value.settings
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Auto-Hide Cursor Options") },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                        )
+    SettingsPage(R.string.settings_auto_hide_cursor_options, onNavigateBack) {
+        PreferenceCategory(title = stringResource(R.string.autohide_locations)) {
+            SwitchPreferenceItem(
+                title = stringResource(R.string.autohide_text_fields),
+                subtitle = stringResource(R.string.autohide_text_fields_description),
+                checked = uiState.hideOnKeyboardOpen,
+                onCheckedChange = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(hideOnKeyboardOpen = v)
+                    }
+                },
+            )
+            SwitchPreferenceItem(
+                title = stringResource(R.string.autohide_lock_screen),
+                subtitle = stringResource(R.string.autohide_lock_screen_description),
+                checked = uiState.hideOnLockScreen,
+                onCheckedChange = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(hideOnLockScreen = v)
                     }
                 },
             )
         }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState())
-        ) {
-            PreferenceCategory(title = "Locations") {
-                SwitchPreferenceItem(
-                    title = "Text Fields",
-                    subtitle = "Hide on keyboard open, restore on keyboard close",
-                    checked = uiState.hideOnKeyboardOpen,
-                    onCheckedChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(hideOnKeyboardOpen = v)
-                        }
+        PreferenceCategory(title = stringResource(R.string.autohide_applications)) {
+            DropdownPreferenceItem(
+                title = stringResource(R.string.autohide_application_list_type),
+                subtitle =
+                    when (uiState.applicationListType) {
+                        AppListType.ALLOW_LIST -> stringResource(R.string.autohide_allow_list_description)
+                        AppListType.DENY_LIST -> stringResource(R.string.autohide_deny_list_description)
                     },
-                )
-                SwitchPreferenceItem(
-                    title = "Lock Screen",
-                    subtitle = "Hide on device lock, restore on device unlock",
-                    checked = uiState.hideOnLockScreen,
-                    onCheckedChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(hideOnLockScreen = v)
-                        }
-                    },
-                )
-            }
-            PreferenceCategory(title = "Applications") {
-                DropdownPreferenceItem(
-                    title = "Application List Type",
-                    subtitle =
-                        when (uiState.applicationListType) {
-                            AppListType.ALLOW_LIST -> "Auto-show for selected apps, auto-hide elsewhere"
-                            AppListType.DENY_LIST -> "Auto-hide for selected apps, auto-show elsewhere"
-                        },
-                    selectedOption = uiState.applicationListType,
-                    options =
-                        listOf(
-                            AppListType.ALLOW_LIST to "Allow",
-                            AppListType.DENY_LIST to "Deny"
-                        ),
-                    onOptionSelected = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(applicationListType = v)
-                        }
-                    },
-                )
+                selectedOption = uiState.applicationListType,
+                options =
+                    listOf(
+                        AppListType.ALLOW_LIST to stringResource(R.string.autohide_allow),
+                        AppListType.DENY_LIST to stringResource(R.string.autohide_deny)
+                    ),
+                onOptionSelected = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(applicationListType = v)
+                    }
+                },
+            )
 
-                SimplePreferenceItem(
-                    title = "Select Applications",
-                    subtitle = "Auto-${if (uiState.applicationListType == AppListType.ALLOW_LIST) "show" else "hide"} in specific apps",
-                    onClick = onNavigateToAutoHideAppsScreen
-                )
-            }
+            SimplePreferenceItem(
+                title = stringResource(R.string.settings_apps),
+                subtitle = stringResource(
+                    if (uiState.applicationListType == AppListType.ALLOW_LIST) {
+                        R.string.autohide_show_in_apps
+                    } else {
+                        R.string.autohide_hide_in_apps
+                    }
+                ),
+                onClick = onNavigateToAutoHideAppsScreen
+            )
         }
     }
 }

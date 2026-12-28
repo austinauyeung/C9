@@ -15,11 +15,12 @@ import com.austinauyeung.nyuma.c9.core.logs.Logger
 import com.austinauyeung.nyuma.c9.core.util.OrientationUtil
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 
@@ -40,28 +41,58 @@ class OrientationHandler(
     private val _currentOrientation = MutableStateFlow(getOrientation())
     val currentOrientation: StateFlow<OrientationUtil.Orientation> = _currentOrientation.asStateFlow()
 
+    private var observer: Job? = null
+    private var registered = false
+    private val frame = Choreographer.FrameCallback { if (registered) updateScreenInfo() }
+    private var legacyInsets = Rect()
+
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {}
         override fun onDisplayRemoved(displayId: Int) {}
-
         override fun onDisplayChanged(displayId: Int) {
-            if (displayId != Display.DEFAULT_DISPLAY) return
-
-            mainHandler.post {
-                Choreographer.getInstance().postFrameCallback {
-                    updateScreenInfo()
-                }
+            if (!registered || displayId != Display.DEFAULT_DISPLAY) return
+            Choreographer.getInstance().apply {
+                removeFrameCallback(frame)
+                postFrameCallback(frame)
             }
         }
     }
 
-    init {
+    fun initialize(mainScope: CoroutineScope) {
         displayManager.registerDisplayListener(displayListener, mainHandler)
+        registered = true
+        observer = settingsFlow.map { it.usePhysicalSize }.distinctUntilChanged()
+            .onEach { updateScreenInfo() }.launchIn(mainScope)
+    }
 
-        settingsFlow.onEach {
-            updateScreenInfo()
-        }.launchIn(CoroutineScope(Dispatchers.Main + SupervisorJob()))
-
+    @Suppress("DEPRECATION")
+    fun onInsetsChanged(insets: WindowInsets) {
+        if (!registered) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            // The full-screen overlay can have zero content insets even when bars are visible.
+            // Stable insets also keep the grid from resizing when the keyboard appears.
+            legacyInsets = if (insets.hasStableInsets()) {
+                Rect(
+                    insets.stableInsetLeft, insets.stableInsetTop,
+                    insets.stableInsetRight, insets.stableInsetBottom,
+                )
+            } else {
+                Rect(
+                    insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
+                )
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                insets.displayCutout?.let { cutout ->
+                    legacyInsets.apply {
+                        left = maxOf(left, cutout.safeInsetLeft)
+                        top = maxOf(top, cutout.safeInsetTop)
+                        right = maxOf(right, cutout.safeInsetRight)
+                        bottom = maxOf(bottom, cutout.safeInsetBottom)
+                    }
+                }
+            }
+        }
         updateScreenInfo()
     }
 
@@ -84,7 +115,7 @@ class OrientationHandler(
     private fun getPhysicalDimensions(): ScreenDimensions {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val bounds = windowManager.currentWindowMetrics.bounds
-            ScreenDimensions(bounds.width(), bounds.height())
+            ScreenDimensions(bounds.width(), bounds.height(), bounds.left, bounds.top)
         } else {
             val display = windowManager.defaultDisplay
             val metrics = DisplayMetrics()
@@ -93,46 +124,25 @@ class OrientationHandler(
         }
     }
 
-    fun getSystemInsets(): Rect {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val windowMetrics = windowManager.currentWindowMetrics
-            val insets = windowMetrics.windowInsets
-                .getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
-            Rect(insets.left, insets.top, insets.right, insets.bottom)
-        } else {
-            Rect(0, 0, 0, 0)
-        }
-    }
-
-    @Suppress("Deprecation")
+    @Suppress("DEPRECATION")
     private fun getUsableDimensions(): ScreenDimensions {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val windowMetrics = windowManager.currentWindowMetrics
-            val insets = windowMetrics.windowInsets
-                .getInsetsIgnoringVisibility(
-                    WindowInsets.Type.systemBars() or
-                            WindowInsets.Type.displayCutout()
-                )
-            val insetsWidth = insets.left + insets.right
-            val insetsHeight = insets.top + insets.bottom
-
-            val bounds = windowMetrics.bounds
-            ScreenDimensions(
-                bounds.width() - insetsWidth,
-                bounds.height() - insetsHeight
+        val full = getPhysicalDimensions()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val insets = windowManager.currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
             )
-        } else {
-            val metrics = DisplayMetrics()
-            windowManager.defaultDisplay.getMetrics(metrics)
-            ScreenDimensions(
-                metrics.widthPixels,
-                metrics.heightPixels
-            )
+            return full.inset(insets.left, insets.top, insets.right, insets.bottom)
         }
+        if (legacyInsets != Rect()) {
+            return legacyInsets.run { full.inset(left, top, right, bottom) }
+        }
+        // Before the overlay attaches, only the app-area metrics are available.
+        val metrics = DisplayMetrics()
+        windowManager.defaultDisplay.getMetrics(metrics)
+        return ScreenDimensions(metrics.widthPixels, metrics.heightPixels)
     }
 
     private fun getOrientation(): OrientationUtil.Orientation {
-        val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         @Suppress("Deprecation")
         val defaultRotation = windowManager.defaultDisplay.rotation
 
@@ -152,6 +162,13 @@ class OrientationHandler(
     }
 
     fun cleanup() {
-        displayManager.unregisterDisplayListener(displayListener)
+        observer?.cancel()
+        observer = null
+        mainHandler.removeCallbacksAndMessages(null)
+        Choreographer.getInstance().removeFrameCallback(frame)
+        if (registered) {
+            registered = false
+            displayManager.unregisterDisplayListener(displayListener)
+        }
     }
 }

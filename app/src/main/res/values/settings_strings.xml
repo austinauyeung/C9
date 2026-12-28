@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_back">Back</string>
+    <string name="settings_apps">Select Applications</string>
+    <string name="settings_grid_cursor">Grid Cursor</string>
+    <string name="settings_zoom_options">Zoom Options</string>
+    <string name="settings_scroll_options">Scroll Options</string>
+    <string name="settings_common_gesture_options">Common Gesture Options</string>
+    <string name="settings_developer_options">Developer Options</string>
+    <string name="settings_standard_cursor">Standard Cursor</string>
+    <string name="settings_auto_hide_cursor_options">Auto-Hide Cursor Options</string>
+    <string name="settings_assign_scroll_buttons">Assign Scroll Buttons</string>
+    <string name="settings_reset">Reset</string>
+    <string name="settings_reset_scroll_buttons">Reset Scroll Buttons</string>
+    <string name="settings_scroll_buttons">scroll buttons</string>
+    <string name="settings_assign">Assign</string>
+    <string name="settings_scroll_up_key">Set Scroll Up Key</string>
+    <string name="settings_scroll_down_key">Set Scroll Down Key</string>
+    <string name="settings_scroll_left_key">Set Scroll Left Key</string>
+    <string name="settings_scroll_right_key">Set Scroll Right Key</string>
+    <string name="settings_cursor_icon">Cursor Icon</string>
+    <string name="settings_cursor_icon_fallback">Fallback to default icon</string>
+    <string name="settings_location_clickable_icon">Location Clickable Icon</string>
+    <string name="settings_location_clickable_icon_fallback">Fallback to base icon</string>
+    <string name="settings_scroll_toggle_icon">Scroll Toggle Icon</string>
+    <string name="settings_scroll_toggle_icon_fallback">Fallback to default screen border indicator</string>
+    <string name="settings_configure">Configure</string>
+    <string name="settings_set_icon">Set Icon</string>
+    <string name="settings_change_icon">Change Icon</string>
+    <string name="settings_icon_formats">Supported formats: png, gif, jpg, bmp, webp</string>
+    <string name="settings_icon_alignment">Icon Alignment</string>
+    <string name="settings_icon_align_top_left">Align to top-left of icon</string>
+    <string name="settings_icon_align_center">Align to center of icon</string>
+    <string name="settings_top_left">Top left</string>
+    <string name="settings_center">Center</string>
+    <string name="settings_clear_icon">Clear Icon</string>
+</resources>

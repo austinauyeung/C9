@@ -1,6 +1,5 @@
 package com.austinauyeung.nyuma.c9.settings.ui.cursor
 
-import KeyCaptureOverlay
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -8,38 +7,27 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.view.KeyEvent
-import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.datastore.core.IOException
+import androidx.compose.ui.res.stringResource
+import com.austinauyeung.nyuma.c9.R
 import com.austinauyeung.nyuma.c9.core.constants.CursorConstants
 import com.austinauyeung.nyuma.c9.core.constants.GestureConstants
 import com.austinauyeung.nyuma.c9.core.domain.ScreenEdgeBehavior
 import com.austinauyeung.nyuma.c9.core.logs.Logger
+import com.austinauyeung.nyuma.c9.core.ui.KeyCaptureOverlay
+import com.austinauyeung.nyuma.c9.core.ui.keyCaptureFeedback
 import com.austinauyeung.nyuma.c9.cursor.domain.ControlScheme
 import com.austinauyeung.nyuma.c9.settings.domain.AppListType
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
@@ -49,24 +37,16 @@ import com.austinauyeung.nyuma.c9.settings.ui.DropdownPreferenceItem
 import com.austinauyeung.nyuma.c9.settings.ui.NoteItem
 import com.austinauyeung.nyuma.c9.settings.ui.PreferenceCategory
 import com.austinauyeung.nyuma.c9.settings.ui.SetKeyPreferenceItem
+import com.austinauyeung.nyuma.c9.settings.ui.SettingsPage
 import com.austinauyeung.nyuma.c9.settings.ui.SettingsState
 import com.austinauyeung.nyuma.c9.settings.ui.SimplePreferenceItem
 import com.austinauyeung.nyuma.c9.settings.ui.SliderPreferenceItem
 import com.austinauyeung.nyuma.c9.settings.ui.SwitchPreferenceItem
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
-import java.util.Locale
-import java.util.UUID
 import kotlin.math.round
 
 /**
  * Standard cursor settings screen.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CursorSettingsScreen(
     settingsState: SettingsState,
@@ -77,288 +57,170 @@ fun CursorSettingsScreen(
     onNavigateToAssignScrollScreen: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
-    val uiState by settingsState.uiState.collectAsState()
+    val uiState = settingsState.uiState.collectAsState().value.settings
     var showCursorKeyCaptureOverlay by remember { mutableStateOf(false) }
-    var reservedKeys by remember { mutableStateOf(emptyMap<Int, String>()) }
     var showColorPickerDialog by remember { mutableStateOf(false) }
-    val inToggleControlScheme = (uiState.controlScheme == ControlScheme.DPAD_TOGGLE || uiState.controlScheme == ControlScheme.NUMPAD_TOGGLE)
+    val inToggleControlScheme = uiState.controlScheme.isToggle
 
-    when (uiState.controlScheme) {
-        ControlScheme.STANDARD -> {
-            reservedKeys =
-                mapOf(
-                    KeyEvent.KEYCODE_1 to "Zoom out",
-                    KeyEvent.KEYCODE_2 to "Scroll up",
-                    KeyEvent.KEYCODE_3 to "Zoom in",
-                    KeyEvent.KEYCODE_4 to "Scroll left",
-                    KeyEvent.KEYCODE_5 to "Cursor select and double tap",
-                    KeyEvent.KEYCODE_6 to "Scroll right",
-                    KeyEvent.KEYCODE_7 to "",
-                    KeyEvent.KEYCODE_8 to "Scroll down",
-                    KeyEvent.KEYCODE_9 to "",
-                    KeyEvent.KEYCODE_STAR to "",
-                    KeyEvent.KEYCODE_0 to "",
-                    KeyEvent.KEYCODE_POUND to "",
-                    KeyEvent.KEYCODE_DPAD_UP to "Cursor up",
-                    KeyEvent.KEYCODE_DPAD_DOWN to "Cursor down",
-                    KeyEvent.KEYCODE_DPAD_LEFT to "Cursor left",
-                    KeyEvent.KEYCODE_DPAD_RIGHT to "Cursor right",
-                    KeyEvent.KEYCODE_DPAD_CENTER to "Cursor select and double tap",
+    val reservedKeys = remember(uiState.controlScheme) { reservedKeysFor(uiState.controlScheme) }
+    val currentKeyDescription = reservedKeys[uiState.cursorActivationKey]?.let { stringResource(it) }
+
+    SettingsPage(R.string.settings_standard_cursor, onNavigateBack) {
+        PreferenceCategory(title = stringResource(R.string.cursor_activation)) {
+            if (currentKeyDescription != null) {
+                NoteItem(
+                    title = stringResource(R.string.cursor_key_overridden, currentKeyDescription),
+                    icon = Icons.Default.Warning,
+                    contentDescription = stringResource(R.string.general_warning),
+                    color = Color(0xFFFFF4E6),
                 )
-        }
+            }
 
-        ControlScheme.SWAPPED -> {
-            reservedKeys =
-                mapOf(
-                    KeyEvent.KEYCODE_1 to "Zoom out",
-                    KeyEvent.KEYCODE_2 to "Cursor up",
-                    KeyEvent.KEYCODE_3 to "Zoom in",
-                    KeyEvent.KEYCODE_4 to "Cursor left",
-                    KeyEvent.KEYCODE_5 to "Cursor select and double tap",
-                    KeyEvent.KEYCODE_6 to "Cursor right",
-                    KeyEvent.KEYCODE_7 to "",
-                    KeyEvent.KEYCODE_8 to "Cursor down",
-                    KeyEvent.KEYCODE_9 to "",
-                    KeyEvent.KEYCODE_STAR to "",
-                    KeyEvent.KEYCODE_0 to "",
-                    KeyEvent.KEYCODE_POUND to "",
-                    KeyEvent.KEYCODE_DPAD_UP to "Scroll up",
-                    KeyEvent.KEYCODE_DPAD_DOWN to "Scroll down",
-                    KeyEvent.KEYCODE_DPAD_LEFT to "Scroll left",
-                    KeyEvent.KEYCODE_DPAD_RIGHT to "Scroll right",
-                    KeyEvent.KEYCODE_DPAD_CENTER to "",
+            SetKeyPreferenceItem(
+                title = stringResource(R.string.cursor_set_activation_key),
+                currentKeyCode = uiState.cursorActivationKey,
+                onCaptureKey = {
+                    settingsState.requestHideAllOverlays()
+                    showCursorKeyCaptureOverlay = true
+                },
+            )
+
+            ClearKeyPreferenceItem(
+                mode = stringResource(R.string.cursor_standard_mode),
+                onClearKey = {
+                    settingsState.requestHideAllOverlays()
+                    settingsState.updateCursorActivationKey(OverlaySettings.KEY_NONE)
+                },
+            )
+
+            if (showCursorKeyCaptureOverlay) {
+                KeyCaptureOverlay(
+                    restrictedKeys = setOf(uiState.gridActivationKey),
+                    reservedKeys = reservedKeys,
+                    onKeySelected = { settingsState.updateCursorActivationKey(it) },
+                    onDismiss = { showCursorKeyCaptureOverlay = false },
+                    showToast = keyCaptureFeedback(),
                 )
+            }
         }
 
-        ControlScheme.DPAD_TOGGLE -> {
-            reservedKeys =
-                mapOf(
-                    KeyEvent.KEYCODE_1 to "Zoom out",
-                    KeyEvent.KEYCODE_2 to "",
-                    KeyEvent.KEYCODE_3 to "Zoom in",
-                    KeyEvent.KEYCODE_4 to "",
-                    KeyEvent.KEYCODE_5 to "Cursor select and double tap",
-                    KeyEvent.KEYCODE_6 to "",
-                    KeyEvent.KEYCODE_7 to "",
-                    KeyEvent.KEYCODE_8 to "",
-                    KeyEvent.KEYCODE_9 to "",
-                    KeyEvent.KEYCODE_STAR to "",
-                    KeyEvent.KEYCODE_0 to "",
-                    KeyEvent.KEYCODE_POUND to "",
-                    KeyEvent.KEYCODE_DPAD_UP to "Cursor up and scroll up",
-                    KeyEvent.KEYCODE_DPAD_DOWN to "Cursor down and scroll down",
-                    KeyEvent.KEYCODE_DPAD_LEFT to "Cursor left and scroll left",
-                    KeyEvent.KEYCODE_DPAD_RIGHT to "Cursor right and scroll right",
-                    KeyEvent.KEYCODE_DPAD_CENTER to "Cursor select and double tap",
-                )
-        }
-
-        ControlScheme.NUMPAD_TOGGLE -> {
-            reservedKeys =
-                mapOf(
-                    KeyEvent.KEYCODE_1 to "Zoom out",
-                    KeyEvent.KEYCODE_2 to "Cursor up and scroll up",
-                    KeyEvent.KEYCODE_3 to "Zoom in",
-                    KeyEvent.KEYCODE_4 to "Cursor left and scroll left",
-                    KeyEvent.KEYCODE_5 to "Cursor select and double tap",
-                    KeyEvent.KEYCODE_6 to "Cursor right and scroll right",
-                    KeyEvent.KEYCODE_7 to "",
-                    KeyEvent.KEYCODE_8 to "Cursor down and scroll down",
-                    KeyEvent.KEYCODE_9 to "",
-                    KeyEvent.KEYCODE_STAR to "",
-                    KeyEvent.KEYCODE_0 to "",
-                    KeyEvent.KEYCODE_POUND to "",
-                    KeyEvent.KEYCODE_DPAD_UP to "",
-                    KeyEvent.KEYCODE_DPAD_DOWN to "",
-                    KeyEvent.KEYCODE_DPAD_LEFT to "",
-                    KeyEvent.KEYCODE_DPAD_RIGHT to "",
-                    KeyEvent.KEYCODE_DPAD_CENTER to "Cursor select and double tap",
-                )
-        }
-
-        ControlScheme.TV -> {
-            reservedKeys = emptyMap()
-        }
-    }
-
-    val currentKeyDescription =
-        if (
-            uiState.cursorActivationKey != OverlaySettings.KEY_NONE &&
-            reservedKeys.isNotEmpty() &&
-            !reservedKeys[uiState.cursorActivationKey].isNullOrEmpty()
-        ) {
-            reservedKeys[uiState.cursorActivationKey]
-        } else {
-            null
-        }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Standard Cursor") },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                        )
+        PreferenceCategory(title = stringResource(R.string.general_behavior)) {
+            DropdownPreferenceItem(
+                title = stringResource(R.string.cursor_control_scheme),
+                subtitle =
+                when (uiState.controlScheme) {
+                    ControlScheme.STANDARD -> stringResource(R.string.cursor_standard_description)
+                    ControlScheme.SWAPPED -> stringResource(R.string.cursor_swapped_description)
+                    ControlScheme.DPAD_TOGGLE -> stringResource(R.string.cursor_dpad_description)
+                    ControlScheme.NUMPAD_TOGGLE -> stringResource(R.string.cursor_numpad_description)
+                    ControlScheme.TV -> stringResource(R.string.cursor_tv_description)
+                },
+                selectedOption = uiState.controlScheme,
+                options =
+                listOf(
+                    ControlScheme.STANDARD to stringResource(R.string.cursor_standard),
+                    ControlScheme.SWAPPED to stringResource(R.string.cursor_swapped),
+                    ControlScheme.DPAD_TOGGLE to stringResource(R.string.cursor_dpad),
+                    ControlScheme.NUMPAD_TOGGLE to stringResource(R.string.cursor_numpad),
+                    ControlScheme.TV to stringResource(R.string.cursor_tv)
+                ),
+                onOptionSelected = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(controlScheme = v)
                     }
                 },
             )
-        },
-    ) { paddingValues ->
-        Column(
-            modifier =
-            Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            PreferenceCategory(title = "Activation") {
-                if (currentKeyDescription != null) {
-                    NoteItem(
-                        title = "\"$currentKeyDescription\" overridden and disabled",
-                        icon = Icons.Default.Warning,
-                        contentDescription = "Warning",
-                        color = Color(0xFFFFF4E6),
-                    )
-                }
 
-                SetKeyPreferenceItem(
-                    title = "Set Activation Key",
-                    currentKeyCode = uiState.cursorActivationKey,
-                    onCaptureKey = {
-                        settingsState.requestHideAllOverlays()
-                        showCursorKeyCaptureOverlay = true
-                    },
-                )
+            SimplePreferenceItem(
+                title = stringResource(R.string.settings_assign_scroll_buttons),
+                subtitle = stringResource(R.string.cursor_assign_scroll_description),
+                onClick = onNavigateToAssignScrollScreen,
+                enabled = uiState.controlScheme == ControlScheme.TV
+            )
 
-                ClearKeyPreferenceItem(
-                    mode = "standard cursor",
-                    onClearKey = {
-                        settingsState.requestHideAllOverlays()
-                        settingsState.updateCursorActivationKey(OverlaySettings.KEY_NONE)
-                    },
-                )
+            DropdownPreferenceItem(
+                title = stringResource(R.string.cursor_screen_edge),
+                subtitle =
+                when (uiState.cursorEdgeBehavior) {
+                    ScreenEdgeBehavior.NONE -> stringResource(R.string.cursor_edge_none_description)
+                    ScreenEdgeBehavior.WRAP_AROUND -> stringResource(R.string.cursor_edge_wrap_description)
+                    ScreenEdgeBehavior.AUTO_SCROLL -> stringResource(R.string.cursor_edge_scroll_description)
+                },
+                selectedOption = uiState.cursorEdgeBehavior,
+                options =
+                listOf(
+                    ScreenEdgeBehavior.NONE to stringResource(R.string.cursor_edge_none),
+                    ScreenEdgeBehavior.WRAP_AROUND to stringResource(R.string.cursor_edge_wrap),
+                    ScreenEdgeBehavior.AUTO_SCROLL to stringResource(R.string.cursor_edge_scroll)
+                ),
+                onOptionSelected = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(cursorEdgeBehavior = v)
+                    }
+                },
+            )
 
-                if (showCursorKeyCaptureOverlay) {
-                    KeyCaptureOverlay(
-                        restrictedKeys = setOf(uiState.gridActivationKey),
-                        reservedKeys = reservedKeys,
-                        onKeySelected = { settingsState.updateCursorActivationKey(it) },
-                        onDismiss = { showCursorKeyCaptureOverlay = false },
-                        showToast = { message -> settingsState.showToast(message) },
-                    )
-                }
-            }
+            SliderPreferenceItem(
+                title = stringResource(R.string.cursor_speed),
+                value = uiState.cursorSpeed.toFloat(),
+                valueRange = CursorConstants.MIN_SPEED.toFloat()..CursorConstants.MAX_SPEED.toFloat(),
+                valueText = uiState.cursorSpeed.toString(),
+                onValueChange = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(cursorSpeed = v.toInt())
+                    }
+                },
+                steps = 8,
+            )
 
-            PreferenceCategory(title = "Behavior") {
-                DropdownPreferenceItem(
-                    title = "Control Scheme",
-                    subtitle =
-                    when (uiState.controlScheme) {
-                        ControlScheme.STANDARD -> "D-pad moves, numpad scrolls"
-                        ControlScheme.SWAPPED -> "D-pad scrolls, numpad moves"
-                        ControlScheme.DPAD_TOGGLE -> "D-pad scrolls and moves"
-                        ControlScheme.NUMPAD_TOGGLE -> "Numpad scrolls and moves"
-                        ControlScheme.TV -> "D-pad moves, scroll buttons are manually assigned"
-                    },
-                    selectedOption = uiState.controlScheme,
-                    options =
-                    listOf(
-                        ControlScheme.STANDARD to "Standard",
-                        ControlScheme.SWAPPED to "Swapped",
-                        ControlScheme.DPAD_TOGGLE to "D-pad",
-                        ControlScheme.NUMPAD_TOGGLE to "Numpad",
-                        ControlScheme.TV to "TV"
-                    ),
-                    onOptionSelected = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(controlScheme = v)
-                        }
-                    },
-                )
+            SliderPreferenceItem(
+                title = stringResource(R.string.cursor_acceleration),
+                value = uiState.cursorAcceleration.toFloat(),
+                valueRange = CursorConstants.MIN_ACCELERATION.toFloat()..CursorConstants.MAX_ACCELERATION.toFloat(),
+                valueText = if (uiState.cursorAcceleration == 0) {
+                    stringResource(R.string.cursor_no_acceleration, uiState.cursorAcceleration.toString())
+                } else {
+                    uiState.cursorAcceleration.toString()
+                },
+                onValueChange = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(cursorAcceleration = v.toInt())
+                    }
+                },
+                steps = 9,
+            )
 
-                SimplePreferenceItem(
-                    title = "Assign Scroll Buttons",
-                    subtitle = "The TV control scheme requires manual assignment",
-                    onClick = onNavigateToAssignScrollScreen,
-                    enabled = uiState.controlScheme == ControlScheme.TV
-                )
+            SliderPreferenceItem(
+                title = stringResource(R.string.cursor_acceleration_start),
+                value = uiState.cursorAccelerationStart.toFloat(),
+                valueRange = GestureConstants.MIN_ACCELERATION_START.toFloat()..GestureConstants.MAX_ACCELERATION_START.toFloat(),
+                valueText = stringResource(
+                    R.string.general_activation_ms,
+                    (round(uiState.cursorAccelerationStart / 100.0).toInt() * 100).toString()
+                ),
+                onValueChange = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(cursorAccelerationStart = v.toLong())
+                    }
+                },
+                steps = 9,
+            )
 
-                DropdownPreferenceItem(
-                    title = "Screen Edge Behavior",
-                    subtitle =
-                    when (uiState.cursorEdgeBehavior) {
-                        ScreenEdgeBehavior.NONE -> "Cursor remains at edge"
-                        ScreenEdgeBehavior.WRAP_AROUND -> "Cursor wraps to opposite side"
-                        ScreenEdgeBehavior.AUTO_SCROLL -> "Cursor slowly scrolls in edge direction"
-                    },
-                    selectedOption = uiState.cursorEdgeBehavior,
-                    options =
-                    listOf(
-                        ScreenEdgeBehavior.NONE to "None",
-                        ScreenEdgeBehavior.WRAP_AROUND to "Wrap",
-                        ScreenEdgeBehavior.AUTO_SCROLL to "Scroll"
-                    ),
-                    onOptionSelected = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(cursorEdgeBehavior = v)
-                        }
-                    },
-                )
-
-                SliderPreferenceItem(
-                    title = "Cursor Speed",
-                    value = uiState.cursorSpeed.toFloat(),
-                    valueRange = CursorConstants.MIN_SPEED.toFloat()..CursorConstants.MAX_SPEED.toFloat(),
-                    valueText = uiState.cursorSpeed.toString(),
-                    onValueChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(cursorSpeed = v.toInt())
-                        }
-                    },
-                    steps = 8,
-                )
-
-                SliderPreferenceItem(
-                    title = "Cursor Acceleration",
-                    value = uiState.cursorAcceleration.toFloat(),
-                    valueRange = CursorConstants.MIN_ACCELERATION.toFloat()..CursorConstants.MAX_ACCELERATION.toFloat(),
-                    valueText = "${uiState.cursorAcceleration}${if (uiState.cursorAcceleration == 0) " (no acceleration)" else ""}",
-                    onValueChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(cursorAcceleration = v.toInt())
-                        }
-                    },
-                    steps = 9,
-                )
-
-                SliderPreferenceItem(
-                    title = "Cursor Acceleration Start",
-                    value = uiState.cursorAccelerationStart.toFloat(),
-                    valueRange = GestureConstants.MIN_ACCELERATION_START.toFloat()..GestureConstants.MAX_ACCELERATION_START.toFloat(),
-                    valueText = "${round(uiState.cursorAccelerationStart / 100.0).toInt() * 100} ms",
-                    onValueChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(cursorAccelerationStart = v.toLong())
-                        }
-                    },
-                    steps = 9,
-                )
-
-                SliderPreferenceItem(
-                    title = "Cursor Acceleration Duration",
-                    value = uiState.cursorAccelerationDuration.toFloat(),
-                    valueRange = GestureConstants.MIN_ACCELERATION_DURATION.toFloat()..GestureConstants.MAX_ACCELERATION_DURATION.toFloat(),
-                    valueText = "${round(uiState.cursorAccelerationDuration / 100.0).toInt() * 100} ms",
-                    onValueChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(cursorAccelerationDuration = v.toLong())
-                        }
-                    },
-                    steps = 9,
-                )
+            SliderPreferenceItem(
+                title = stringResource(R.string.cursor_acceleration_duration),
+                value = uiState.cursorAccelerationDuration.toFloat(),
+                valueRange = GestureConstants.MIN_ACCELERATION_DURATION.toFloat()..GestureConstants.MAX_ACCELERATION_DURATION.toFloat(),
+                valueText = stringResource(
+                    R.string.general_activation_ms,
+                    (round(uiState.cursorAccelerationDuration / 100.0).toInt() * 100).toString()
+                ),
+                onValueChange = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(cursorAccelerationDuration = v.toLong())
+                    }
+                },
+                steps = 9,
+            )
 
 //                SwitchPreferenceItem(
 //                    title = "Long Press Hold",
@@ -370,242 +232,259 @@ fun CursorSettingsScreen(
 //                        }
 //                    },
 //                )
+        }
+
+        PreferenceCategory(title = stringResource(R.string.cursor_adaptive)) {
+            SwitchPreferenceItem(
+                title = stringResource(R.string.cursor_show_clickable),
+                subtitle = stringResource(R.string.cursor_show_clickable_description),
+                checked = uiState.checkClickable,
+                onCheckedChange = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(checkClickable = v)
+                    }
+                },
+            )
+
+            DropdownPreferenceItem(
+                title = stringResource(R.string.autohide_application_list_type),
+                subtitle =
+                    when (uiState.clickableListType) {
+                        AppListType.ALLOW_LIST -> stringResource(R.string.cursor_allow_list_description)
+                        AppListType.DENY_LIST -> stringResource(R.string.cursor_deny_list_description)
+                    },
+                selectedOption = uiState.clickableListType,
+                options =
+                    listOf(
+                        AppListType.ALLOW_LIST to stringResource(R.string.autohide_allow),
+                        AppListType.DENY_LIST to stringResource(R.string.autohide_deny)
+                    ),
+                onOptionSelected = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(clickableListType = v)
+                    }
+                },
+                enabled = uiState.checkClickable
+            )
+
+            SimplePreferenceItem(
+                title = stringResource(R.string.settings_apps),
+                subtitle = if (uiState.clickableListType == AppListType.ALLOW_LIST) {
+                    stringResource(R.string.cursor_show_in_apps)
+                } else {
+                    stringResource(R.string.cursor_ignore_in_apps)
+                },
+                onClick = onNavigateToClickableAppsScreen,
+                enabled = uiState.checkClickable
+            )
+        }
+
+        PreferenceCategory(title = stringResource(R.string.cursor_appearance)) {
+            SliderPreferenceItem(
+                title = stringResource(R.string.cursor_size),
+                value = uiState.cursorSize.toFloat(),
+                valueRange = CursorConstants.MIN_SIZE.toFloat()..CursorConstants.MAX_SIZE.toFloat(),
+                valueText = uiState.cursorSize.toString(),
+                onValueChange = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(cursorSize = v.toInt())
+                    }
+                },
+                steps = 8,
+            )
+
+            SwitchPreferenceItem(
+                title = stringResource(R.string.cursor_smooth_corners),
+                subtitle = stringResource(R.string.cursor_smooth_corners_description),
+                checked = uiState.roundedCursorCorners,
+                onCheckedChange = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(roundedCursorCorners = v)
+                    }
+                },
+            )
+
+            SimplePreferenceItem(
+                title = stringResource(R.string.cursor_color),
+                subtitle = stringResource(R.string.cursor_hex_color, uiState.standardCursorHex),
+                onClick = { showColorPickerDialog = true }
+            )
+
+            SwitchPreferenceItem(
+                title = stringResource(R.string.cursor_match_border),
+                subtitle = stringResource(R.string.cursor_match_border_description),
+                checked = uiState.standardCursorMatchBorder,
+                onCheckedChange = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(standardCursorMatchBorder = v)
+                    }
+                },
+            )
+
+            if (showColorPickerDialog) {
+                ColorPickerDialog(
+                    initialColorHex = uiState.standardCursorHex,
+                    onColorSelected = { newColorHex ->
+                        settingsState.updatePreference(newColorHex) { settings, v ->
+                            settings.copy(standardCursorHex = v)
+                        }
+                    },
+                    onDismiss = { showColorPickerDialog = false },
+                    title = stringResource(R.string.cursor_color)
+                )
             }
+        }
 
-            PreferenceCategory(title = "Adaptive") {
-                SwitchPreferenceItem(
-                    title = "Show Location Clickable",
-                    subtitle = "Attempt to indicate if current cursor location is clickable",
-                    checked = uiState.checkClickable,
-                    onCheckedChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(checkClickable = v)
-                        }
-                    },
-                )
+        PreferenceCategory(title = stringResource(R.string.cursor_custom_icon)) {
+            SwitchPreferenceItem(
+                title = stringResource(R.string.cursor_custom_icons),
+                subtitle = stringResource(R.string.cursor_custom_icons_description),
+                checked = uiState.useCustomCursorIcon,
+                onCheckedChange = { value ->
+                    settingsState.updatePreference(value) { settings, v ->
+                        settings.copy(useCustomCursorIcon = v)
+                    }
+                },
+            )
 
-                DropdownPreferenceItem(
-                    title = "Application List Type",
-                    subtitle =
-                        when (uiState.clickableListType) {
-                            AppListType.ALLOW_LIST -> "Show clickable locations only for selected apps"
-                            AppListType.DENY_LIST -> "Do not show clickable locations for selected apps"
-                        },
-                    selectedOption = uiState.clickableListType,
-                    options =
-                        listOf(
-                            AppListType.ALLOW_LIST to "Allow",
-                            AppListType.DENY_LIST to "Deny"
-                        ),
-                    onOptionSelected = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(clickableListType = v)
-                        }
-                    },
-                    enabled = uiState.checkClickable
-                )
+            SimplePreferenceItem(
+                title = stringResource(R.string.settings_cursor_icon),
+                subtitle = when {
+                    uiState.cursorImagePath == null -> stringResource(R.string.cursor_default_icon_fallback)
+                    else -> stringResource(R.string.cursor_update_icon)
+                },
+                onClick = onNavigateToCursorIcon,
+                enabled = uiState.useCustomCursorIcon
+            )
 
-                SimplePreferenceItem(
-                    title = "Select Applications",
-                    subtitle = "${if (uiState.clickableListType == AppListType.ALLOW_LIST) "Show" else "Ignore"} in specific apps",
-                    onClick = onNavigateToClickableAppsScreen,
-                    enabled = uiState.checkClickable
-                )
-            }
+            SimplePreferenceItem(
+                title = stringResource(R.string.settings_location_clickable_icon),
+                subtitle = when {
+                    !uiState.checkClickable -> stringResource(R.string.cursor_clickable_icon_disabled)
+                    uiState.clickableImagePath == null -> stringResource(R.string.cursor_custom_icon_fallback)
+                    else -> stringResource(R.string.cursor_update_icon)
+                },
+                onClick = onNavigateToLocationClickableIcon,
+                enabled = uiState.useCustomCursorIcon && uiState.checkClickable,
+            )
 
-            PreferenceCategory(title = "Appearance") {
-                SliderPreferenceItem(
-                    title = "Cursor Size",
-                    value = uiState.cursorSize.toFloat(),
-                    valueRange = CursorConstants.MIN_SIZE.toFloat()..CursorConstants.MAX_SIZE.toFloat(),
-                    valueText = uiState.cursorSize.toString(),
-                    onValueChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(cursorSize = v.toInt())
-                        }
-                    },
-                    steps = 8,
-                )
+            SimplePreferenceItem(
+                title = stringResource(R.string.settings_scroll_toggle_icon),
+                subtitle = when {
+                    !inToggleControlScheme -> stringResource(R.string.cursor_scroll_icon_disabled)
+                    uiState.scrollToggleImagePath == null -> stringResource(R.string.settings_scroll_icon_missing)
+                    else -> stringResource(R.string.cursor_update_icon)
+                },
+                onClick = onNavigateToScrollToggleIcon,
+                enabled = uiState.useCustomCursorIcon && inToggleControlScheme
+            )
 
-                SwitchPreferenceItem(
-                    title = "Smooth Cursor Corners",
-                    subtitle = "Round out the corners of the cursor",
-                    checked = uiState.roundedCursorCorners,
-                    onCheckedChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(roundedCursorCorners = v)
-                        }
-                    },
-                )
-
-                SimplePreferenceItem(
-                    title = "Cursor Color",
-                    subtitle = "Current RGB hex value: #${uiState.standardCursorHex}",
-                    onClick = { showColorPickerDialog = true }
-                )
-
-                SwitchPreferenceItem(
-                    title = "Match Border to Body",
-                    subtitle = "Replace black border and match cursor body color",
-                    checked = uiState.standardCursorMatchBorder,
-                    onCheckedChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(standardCursorMatchBorder = v)
-                        }
-                    },
-                )
-
-                if (showColorPickerDialog) {
-                    ColorPickerDialog(
-                        initialColorHex = uiState.standardCursorHex,
-                        onColorSelected = { newColorHex ->
-                            settingsState.updatePreference(newColorHex) { settings, v ->
-                                settings.copy(standardCursorHex = v)
-                            }
-                        },
-                        onDismiss = { showColorPickerDialog = false },
-                        title = "Cursor Color"
-                    )
-                }
-            }
-
-            PreferenceCategory(title = "Custom Icon") {
-                SwitchPreferenceItem(
-                    title = "Custom Cursor Icons",
-                    subtitle = "Replace the default cursor icon with an image or gif",
-                    checked = uiState.useCustomCursorIcon,
-                    onCheckedChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(useCustomCursorIcon = v)
-                        }
-                    },
-                )
-
-                SimplePreferenceItem(
-                    title = "Cursor Icon",
-                    subtitle = when {
-                        uiState.cursorImagePath == null -> "No icon set, falling back to default icon"
-                        else -> "Update icon"
-                    },
-                    onClick = onNavigateToCursorIcon,
-                    enabled = uiState.useCustomCursorIcon
-                )
-
-                SimplePreferenceItem(
-                    title = "Location Clickable Icon",
-                    subtitle = when {
-                        !uiState.checkClickable -> "Only applicable if \"Show Location Clickable\" is enabled"
-                        uiState.clickableImagePath == null -> "Select icon, otherwise falling back to base custom icon"
-                        else -> "Update icon"
-                    },
-                    onClick = onNavigateToLocationClickableIcon,
-                    enabled = uiState.useCustomCursorIcon && uiState.checkClickable,
-                )
-
-                SimplePreferenceItem(
-                    title = "Scroll Toggle Icon",
-                    subtitle = when {
-                        !inToggleControlScheme -> "Only applicable to the D-pad or numpad control schemes"
-                        uiState.clickableImagePath == null -> "Select icon, otherwise falling back to base custom icon"
-                        else -> "Update icon"
-                    },
-                    onClick = onNavigateToScrollToggleIcon,
-                    enabled = uiState.useCustomCursorIcon && inToggleControlScheme
-                )
-
-            }
         }
     }
 }
 
-fun clearImage(imagePath: String?, onCleared: () -> Unit) {
-    imagePath?.takeIf { it.isNotEmpty() }?.let { path ->
-        File(path).takeIf { it.exists() }?.delete()
-        Logger.d("Custom icon deleted")
+// A key with a null label is still reserved, but has no action to describe.
+internal fun reservedKeysFor(scheme: ControlScheme): Map<Int, Int?> =
+    when (scheme) {
+        ControlScheme.STANDARD -> mapOf(
+            KeyEvent.KEYCODE_1 to R.string.cursor_key_zoom_out,
+            KeyEvent.KEYCODE_2 to R.string.cursor_key_scroll_up,
+            KeyEvent.KEYCODE_3 to R.string.cursor_key_zoom_in,
+            KeyEvent.KEYCODE_4 to R.string.cursor_key_scroll_left,
+            KeyEvent.KEYCODE_5 to R.string.cursor_key_select,
+            KeyEvent.KEYCODE_6 to R.string.cursor_key_scroll_right,
+            KeyEvent.KEYCODE_7 to null,
+            KeyEvent.KEYCODE_8 to R.string.cursor_key_scroll_down,
+            KeyEvent.KEYCODE_9 to null,
+            KeyEvent.KEYCODE_STAR to null,
+            KeyEvent.KEYCODE_0 to null,
+            KeyEvent.KEYCODE_POUND to null,
+            KeyEvent.KEYCODE_DPAD_UP to R.string.cursor_key_up,
+            KeyEvent.KEYCODE_DPAD_DOWN to R.string.cursor_key_down,
+            KeyEvent.KEYCODE_DPAD_LEFT to R.string.cursor_key_left,
+            KeyEvent.KEYCODE_DPAD_RIGHT to R.string.cursor_key_right,
+            KeyEvent.KEYCODE_DPAD_CENTER to R.string.cursor_key_select,
+        )
+
+        ControlScheme.SWAPPED -> mapOf(
+            KeyEvent.KEYCODE_1 to R.string.cursor_key_zoom_out,
+            KeyEvent.KEYCODE_2 to R.string.cursor_key_up,
+            KeyEvent.KEYCODE_3 to R.string.cursor_key_zoom_in,
+            KeyEvent.KEYCODE_4 to R.string.cursor_key_left,
+            KeyEvent.KEYCODE_5 to R.string.cursor_key_select,
+            KeyEvent.KEYCODE_6 to R.string.cursor_key_right,
+            KeyEvent.KEYCODE_7 to null,
+            KeyEvent.KEYCODE_8 to R.string.cursor_key_down,
+            KeyEvent.KEYCODE_9 to null,
+            KeyEvent.KEYCODE_STAR to null,
+            KeyEvent.KEYCODE_0 to null,
+            KeyEvent.KEYCODE_POUND to null,
+            KeyEvent.KEYCODE_DPAD_UP to R.string.cursor_key_scroll_up,
+            KeyEvent.KEYCODE_DPAD_DOWN to R.string.cursor_key_scroll_down,
+            KeyEvent.KEYCODE_DPAD_LEFT to R.string.cursor_key_scroll_left,
+            KeyEvent.KEYCODE_DPAD_RIGHT to R.string.cursor_key_scroll_right,
+            KeyEvent.KEYCODE_DPAD_CENTER to null,
+        )
+
+        ControlScheme.DPAD_TOGGLE -> mapOf(
+            KeyEvent.KEYCODE_1 to R.string.cursor_key_zoom_out,
+            KeyEvent.KEYCODE_2 to null,
+            KeyEvent.KEYCODE_3 to R.string.cursor_key_zoom_in,
+            KeyEvent.KEYCODE_4 to null,
+            KeyEvent.KEYCODE_5 to R.string.cursor_key_select,
+            KeyEvent.KEYCODE_6 to null,
+            KeyEvent.KEYCODE_7 to null,
+            KeyEvent.KEYCODE_8 to null,
+            KeyEvent.KEYCODE_9 to null,
+            KeyEvent.KEYCODE_STAR to null,
+            KeyEvent.KEYCODE_0 to null,
+            KeyEvent.KEYCODE_POUND to null,
+            KeyEvent.KEYCODE_DPAD_UP to R.string.cursor_key_up_scroll,
+            KeyEvent.KEYCODE_DPAD_DOWN to R.string.cursor_key_down_scroll,
+            KeyEvent.KEYCODE_DPAD_LEFT to R.string.cursor_key_left_scroll,
+            KeyEvent.KEYCODE_DPAD_RIGHT to R.string.cursor_key_right_scroll,
+            KeyEvent.KEYCODE_DPAD_CENTER to R.string.cursor_key_select,
+        )
+
+        ControlScheme.NUMPAD_TOGGLE -> mapOf(
+            KeyEvent.KEYCODE_1 to R.string.cursor_key_zoom_out,
+            KeyEvent.KEYCODE_2 to R.string.cursor_key_up_scroll,
+            KeyEvent.KEYCODE_3 to R.string.cursor_key_zoom_in,
+            KeyEvent.KEYCODE_4 to R.string.cursor_key_left_scroll,
+            KeyEvent.KEYCODE_5 to R.string.cursor_key_select,
+            KeyEvent.KEYCODE_6 to R.string.cursor_key_right_scroll,
+            KeyEvent.KEYCODE_7 to null,
+            KeyEvent.KEYCODE_8 to R.string.cursor_key_down_scroll,
+            KeyEvent.KEYCODE_9 to null,
+            KeyEvent.KEYCODE_STAR to null,
+            KeyEvent.KEYCODE_0 to null,
+            KeyEvent.KEYCODE_POUND to null,
+            KeyEvent.KEYCODE_DPAD_UP to null,
+            KeyEvent.KEYCODE_DPAD_DOWN to null,
+            KeyEvent.KEYCODE_DPAD_LEFT to null,
+            KeyEvent.KEYCODE_DPAD_RIGHT to null,
+            KeyEvent.KEYCODE_DPAD_CENTER to R.string.cursor_key_select,
+        )
+
+        ControlScheme.TV -> emptyMap()
     }
-    onCleared()
-}
-
-suspend fun savePickedImage(
-    context: Context,
-    uri: Uri,
-    oldPath: String?,
-    onCleared: () -> Unit,
-    updatePreference: (String) -> Unit
-) {
-    clearImage(oldPath, onCleared)
-    val savedImagePath = saveImageToAppStorage(context, uri)
-    updatePreference(savedImagePath)
-}
-
-suspend fun saveImageToAppStorage(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
-    val mimeType = context.contentResolver.getType(uri)
-
-    val extension = MimeTypeMap.getSingleton()
-        .getExtensionFromMimeType(mimeType)
-        ?.lowercase(Locale.getDefault())
-        ?.takeIf {
-            it in listOf("jpg", "jpeg", "png", "gif", "bmp", "webp")
-        } ?: run {
-        val uriPath = uri.path
-        uriPath?.substringAfterLast('.')?.lowercase(Locale.getDefault())?.takeIf {
-            it in listOf("jpg", "jpeg", "png", "gif", "bmp", "webp")
-        } ?: "png"
-    }
-
-    val fileName = "cursor_${UUID.randomUUID()}.$extension"
-    val file = File(context.filesDir, fileName)
-
-    try {
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(file).use { output ->
-                input.copyTo(output)
-            }
-        }
-    } catch (e: IOException) {
-        Logger.e("Failed to save image from uri $uri to file ${file.name}", e)
-        throw e
-    }
-
-    return@withContext file.absolutePath
-}
 
 @Composable
-fun rememberUnifiedImagePickerLauncher(
-    coroutineScope: CoroutineScope,
-    context: Context,
-    oldPath: String?,
-    onCleared: () -> Unit,
-    updatePreference: (String) -> Unit
+internal fun rememberUnifiedImagePickerLauncher(
+    onPicked: (Uri) -> Unit,
 ): UnifiedImagePickerLauncher {
     val intentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            result.data?.data?.let { uri ->
-                coroutineScope.launch {
-                    try {
-                        savePickedImage(context, uri, oldPath, onCleared, updatePreference)
-                    } catch (e: Exception) {
-                        Logger.e("Failed to process picked image (Intent)", e)
-                    }
-                }
-            }
+            result.data?.data?.let(onPicked)
         }
     }
 
     val pickVisualMediaLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        uri?.let {
-            coroutineScope.launch {
-                try {
-                    savePickedImage(context, it, oldPath, onCleared, updatePreference)
-                } catch (e: Exception) {
-                    Logger.e("Failed to process picked image (PickVisualMedia)", e)
-                }
-            }
-        }
+        uri?.let(onPicked)
     }
 
     return remember(intentLauncher, pickVisualMediaLauncher) {
