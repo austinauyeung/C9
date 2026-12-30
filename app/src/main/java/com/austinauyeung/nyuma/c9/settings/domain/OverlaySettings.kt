@@ -17,6 +17,7 @@ data class OverlaySettings(
     val activationDuration: Long = Defaults.Settings.ACTIVATION_DURATION,
     val gridLevels: Int = Defaults.Settings.GRID_LEVELS,
     val persistOverlay: Boolean = Defaults.Settings.PERSIST_OVERLAY,
+    val showGridPointer: Boolean = false,
     val hideNumbers: Boolean = Defaults.Settings.HIDE_NUMBERS,
     val gridLineVisibility: GridLineVisibility = Defaults.Settings.GRID_LINE_VISIBILITY,
     val useNaturalScrolling: Boolean = Defaults.Settings.USE_NATURAL_SCROLLING,

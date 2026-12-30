@@ -1,8 +1,13 @@
 package com.austinauyeung.nyuma.c9.grid.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,7 +27,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toColorInt
 import com.austinauyeung.nyuma.c9.core.constants.GridConstants
+import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
 import com.austinauyeung.nyuma.c9.core.util.OrientationUtil
+import com.austinauyeung.nyuma.c9.cursor.domain.CursorState
+import com.austinauyeung.nyuma.c9.cursor.ui.CursorOverlay
 import com.austinauyeung.nyuma.c9.grid.domain.Grid
 import com.austinauyeung.nyuma.c9.grid.domain.GridLineVisibility
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
@@ -39,6 +47,7 @@ internal fun GridLineVisibility.showInternalLines(level: Int, levels: Int): Bool
 @Composable
 fun GridOverlay(
     grid: Grid,
+    dimensions: ScreenDimensions,
     settings: OverlaySettings,
     orientation: OrientationUtil.Orientation = OrientationUtil.Orientation.PORTRAIT,
     useRotatedNumbers: Boolean = false
@@ -104,7 +113,7 @@ fun GridOverlay(
             }
         }
 
-        if (!settings.hideNumbers) {
+        if (!settings.hideNumbers && !settings.showGridPointer) {
             for (row in 0 until GridConstants.DIMENSION) {
                 for (col in 0 until GridConstants.DIMENSION) {
                     drawCell(
@@ -136,6 +145,26 @@ fun GridOverlay(
             )
         }
     }
+    if (settings.showGridPointer) {
+        // A rotation or viewport change starts a new coordinate space.
+        key(dimensions, orientation) { GridPointer(grid, dimensions, settings) }
+    }
+}
+
+@Composable
+private fun GridPointer(grid: Grid, dimensions: ScreenDimensions, settings: OverlaySettings) {
+    val target = grid.getBounds().center
+    val position = remember { Animatable(target, Offset.VectorConverter) }
+    LaunchedEffect(grid) {
+        // A new digit interrupts the current slide. The grid's actual hit target never lags.
+        if (grid.level == 0) position.snapTo(target)
+        else position.animateTo(target, tween(durationMillis = 120))
+    }
+    CursorOverlay(
+        cursorState = CursorState(position = position.value),
+        dimensions = dimensions,
+        settings = settings,
+    )
 }
 
 private fun DrawScope.drawCell(

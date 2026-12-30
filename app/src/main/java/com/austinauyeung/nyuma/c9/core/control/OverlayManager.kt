@@ -191,6 +191,7 @@ class OverlayManager(
                     currentGrid?.let { activeGrid ->
                         GridOverlay(
                             grid = activeGrid,
+                            dimensions = dimensions,
                             settings = currentSettings,
                             orientation = currentOrientation,
                             useRotatedNumbers = currentSettings.rotateButtonsWithOrientation

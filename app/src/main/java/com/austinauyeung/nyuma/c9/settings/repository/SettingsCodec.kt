@@ -15,6 +15,7 @@ internal object SettingsCodec {
     private val ACTIVATION_DURATION = longPreferencesKey("activation_duration")
     private val GRID_LEVELS = intPreferencesKey("grid_levels")
     private val PERSIST_OVERLAY = booleanPreferencesKey("persist_overlay")
+    private val SHOW_GRID_POINTER = booleanPreferencesKey("show_grid_pointer")
     private val HIDE_NUMBERS = booleanPreferencesKey("hide_numbers")
     private val GRID_LINE_VISIBILITY = stringPreferencesKey("grid_line_visibility")
     private val USE_NATURAL_SCROLLING = booleanPreferencesKey("use_natural_scrolling")
@@ -217,6 +218,7 @@ internal object SettingsCodec {
             gridLevels = preferences[GRID_LEVELS] ?: OverlaySettings.DEFAULT.gridLevels,
             persistOverlay = preferences[PERSIST_OVERLAY]
                 ?: OverlaySettings.DEFAULT.persistOverlay,
+            showGridPointer = preferences[SHOW_GRID_POINTER] ?: OverlaySettings.DEFAULT.showGridPointer,
             hideNumbers = preferences[HIDE_NUMBERS] ?: OverlaySettings.DEFAULT.hideNumbers,
             gridLineVisibility = gridLineVisibility,
             useNaturalScrolling = preferences[USE_NATURAL_SCROLLING]
@@ -341,6 +343,7 @@ internal object SettingsCodec {
         preferences[ACTIVATION_DURATION] = settings.activationDuration
         preferences[GRID_LEVELS] = settings.gridLevels
         preferences[PERSIST_OVERLAY] = settings.persistOverlay
+        if (settings.showGridPointer) preferences[SHOW_GRID_POINTER] = true else preferences.remove(SHOW_GRID_POINTER)
         preferences[HIDE_NUMBERS] = settings.hideNumbers
         preferences[GRID_LINE_VISIBILITY] = settings.gridLineVisibility.name
         preferences[USE_NATURAL_SCROLLING] = settings.useNaturalScrolling

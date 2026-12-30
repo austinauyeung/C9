@@ -216,8 +216,20 @@ fun GridSettingsScreen(
                 },
             )
 
+            SwitchPreferenceItem(
+                title = stringResource(R.string.grid_use_pointer),
+                subtitle = stringResource(R.string.grid_use_pointer_description),
+                checked = uiState.showGridPointer,
+                onCheckedChange = { enabled ->
+                    settingsState.updatePreference(enabled) { settings, value ->
+                        settings.copy(showGridPointer = value)
+                    }
+                },
+            )
+
             SimplePreferenceItem(
                 title = stringResource(R.string.grid_numbers_color),
+                enabled = !uiState.showGridPointer && !uiState.hideNumbers,
                 subtitle = stringResource(R.string.grid_hex_color, uiState.gridCursorNumbersHex),
                 onClick = { showNumbersColorPickerDialog = true }
             )
@@ -238,7 +250,8 @@ fun GridSettingsScreen(
             SwitchPreferenceItem(
                 title = stringResource(R.string.grid_hide_numbers),
                 subtitle = stringResource(R.string.grid_hide_numbers_description),
-                checked = uiState.hideNumbers,
+                enabled = !uiState.showGridPointer,
+                checked = uiState.showGridPointer || uiState.hideNumbers,
                 onCheckedChange = { value ->
                     settingsState.updatePreference(value) { settings, v ->
                         settings.copy(hideNumbers = v)
@@ -257,7 +270,7 @@ fun GridSettingsScreen(
                         settings.copy(gridCursorFontSize = v.toInt())
                     }
                 },
-                enabled = !uiState.hideNumbers
+                enabled = !uiState.showGridPointer && !uiState.hideNumbers
             )
         }
     }
