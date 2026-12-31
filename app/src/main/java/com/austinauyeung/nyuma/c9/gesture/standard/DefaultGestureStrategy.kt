@@ -51,7 +51,7 @@ internal fun MotionGesture.accessibilityMotion(touchSlopPx: Int): AccessibilityM
 /** Android dispatch cancels any previous gesture. Never continue a displaced stroke. */
 class DefaultGestureStrategy(private val service: AccessibilityService) : GestureStrategy {
     override val supportsMotion: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-    private val touchSlopPx = ViewConfiguration.get(service).scaledTouchSlop
+    private val touchSlopPx get() = ViewConfiguration.get(service).scaledTouchSlop
     private val lock = Any()
     private var owner: Any? = null
 

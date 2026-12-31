@@ -38,7 +38,9 @@ class GestureManager(
     private val dimensionsFlow: StateFlow<ScreenDimensions>,
     private val serviceScope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val touchSlopPx: Int = 0,
+    // Android can change the display density without reconnecting the service.
+    private val touchSlopPx: () -> Int = { 0 },
+    private val longPressTimeoutMs: () -> Int = { 400 },
     private val onBackendChanged: (String) -> Unit = {},
 ) {
     private val _pendingSwipe = MutableStateFlow<PendingSwipe?>(null)
@@ -120,7 +122,7 @@ class GestureManager(
 
     internal fun armSwipe(start: Offset, direction: ScrollDirection, downTimeMs: Long): PendingSwipe? = synchronized(lock) {
         if (closed || !supportsMotion()) return null
-        val swipe = PendingSwipe(start, direction, downTimeMs, settingsFlow.value, dimensionsFlow.value, touchSlopPx)
+        val swipe = PendingSwipe(start, direction, downTimeMs, settingsFlow.value, dimensionsFlow.value, touchSlopPx())
         if (!swipe.hasRoom) return null
         _pendingSwipe.value = swipe
         swipe
@@ -162,9 +164,16 @@ class GestureManager(
     ): Boolean {
         val path = FingerPath(dimensions.toScreen(start), dimensions.toScreen(end))
         // Clipping a continuous scroll at the edge can turn every repeat into a tap.
-        if ((path.end - path.start).getDistance() < GestureConstants.minimumSwipePixels(touchSlopPx)) return false
-        return motion(settingsFlow.value, path, null, duration, forceFixed) {
-            visualizeScroll(direction, start.x, start.y, end.x, end.y, duration)
+        val minimum = GestureConstants.minimumSwipePixels(touchSlopPx())
+        val distance = (path.end - path.start).getDistance()
+        if (distance < minimum) return false
+
+        // A slow swipe can trigger a long press before crossing touch slop.
+        // Keep the chosen endpoint and reserve 100 ms for dispatch and sampling.
+        val budget = (longPressTimeoutMs() - 100L).coerceAtLeast(GestureConstants.MIN_SCROLL_DURATION)
+        val moveMs = minOf(duration, (budget * (distance / minimum)).toLong())
+        return motion(settingsFlow.value, path, null, moveMs, forceFixed) {
+            visualizeScroll(direction, start.x, start.y, end.x, end.y, moveMs)
         }
     }
 

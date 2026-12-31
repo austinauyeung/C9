@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -48,14 +49,15 @@ class PhysicalScrollTest {
     private val point = Offset(250f, 800f)
 
     private class Fixture(
-        scope: CoroutineScope, config: OverlaySettings, touchSlop: Int = 0,
+        scope: CoroutineScope, config: OverlaySettings, var touchSlop: Int = 0,
     ) : GestureStrategy {
+        var longPressMs = 400
         val swipes = mutableListOf<MotionGesture>()
         val repeated = CompletableDeferred<Unit>()
         val settings = MutableStateFlow(config)
         val dimensions = MutableStateFlow(ScreenDimensions(500, 1000))
         val manager = GestureManager(
-            this, this, settings, dimensions, scope, Dispatchers.Unconfined, touchSlop,
+            this, this, settings, dimensions, scope, Dispatchers.Unconfined, { touchSlop }, { longPressMs },
         )
         val repeater = GestureRepeater(scope, manager, settings) { 2_000L }
 
@@ -488,6 +490,58 @@ class PhysicalScrollTest {
             assertEquals(Offset(edge, 250f), f.swipes.single().first.end)
             f.manager.cleanup()
         }
+    }
+
+    @Test
+    fun tinySlowSwipesClearTouchSlopBeforeALongPressWithoutMovingTheTarget() = runBlocking {
+        for (style in GestureStyle.entries) {
+            val settings = OverlaySettings(
+                scrollHoldMode = ScrollHoldMode.SWIPE_ON_RELEASE, gestureStyle = style,
+                swipeDuration = 500L, quickSwipePercent = 1,
+            )
+            for ((timeout, held, expectedMs) in listOf(
+                Triple(400, 70L, 300L), Triple(800, 70L, 500L), Triple(400, 900L, 500L),
+            )) {
+                val f = Fixture(this, settings, touchSlop = 16)
+                f.repeater.scroll(down, 0L, true) { point }
+                f.longPressMs = timeout
+                val preview = checkNotNull(f.manager.pendingSwipe.value)
+                f.repeater.release(down, held)
+                val path = f.swipes.single()
+                assertEquals(preview.target(preview.progressAt(held)), path.first.end)
+                assertEquals(expectedMs, path.duration)
+                assertEquals(style, path.style)
+                assertEquals(500L, f.settings.value.swipeDuration)
+            }
+        }
+    }
+
+    @Test
+    fun clippedContinuousSwipesUseTheRemainingTravelForLongPressProtection() = runBlocking {
+        val f = Fixture(this, OverlaySettings(scrollDuration = 500L), touchSlop = 8)
+        assertTrue(f.manager.performScroll(ScrollDirection.DOWN, 250f, 10f))
+        assertEquals(300L, f.swipes.single().duration)
+        assertEquals(Offset(250f, 0f), f.swipes.single().first.end)
+    }
+
+    @Test
+    fun changingDisplayDensityRefreshesBothThePreviewAndTheDispatchGuard() = runBlocking {
+        val settings = OverlaySettings(scrollHoldMode = ScrollHoldMode.SWIPE_ON_RELEASE, quickSwipePercent = 1)
+        val f = Fixture(this, settings, touchSlop = 16)
+        f.repeater.scroll(down, 100L, true) { point }
+        assertEquals(Offset(250f, 782f), checkNotNull(f.manager.pendingSwipe.value).target(0f))
+
+        // An already armed short swipe must not become a tap after a Display size change.
+        f.touchSlop = 20
+        f.repeater.release(down, 150L)
+        assertNull(f.manager.pendingSwipe.value)
+        assertTrue(f.swipes.isEmpty())
+        assertFalse(f.manager.performScroll(ScrollDirection.DOWN, 250f, 18f))
+
+        f.repeater.scroll(down, 200L, true) { point }
+        assertEquals(Offset(250f, 778f), checkNotNull(f.manager.pendingSwipe.value).target(0f))
+        f.repeater.release(down, 250L)
+        assertEquals(Offset(250f, 778f), f.swipes.single().first.end)
     }
 
     @Test

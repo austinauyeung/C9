@@ -15,7 +15,7 @@ Open `C9 > Scroll Options > Scroll Button Behavior`. Try holding D-pad down in t
 
 **Natural Scrolling** reverses the swipe. By default, pressing down swipes upward to move down a page. Turn it on to swipe downward instead.
 
-**Scroll Duration** sets the length of the gesture in milliseconds. Each mode saves its own duration. A shorter duration means a faster swipe over the same distance.
+**Scroll Duration** sets the length of the gesture in milliseconds. Each mode saves its own duration. A shorter duration means a faster swipe over the same distance. C9 may speed up a very short swipe to keep it from registering as a long press. The endpoint stays the same.
 
 ## Continuous
 
@@ -42,7 +42,7 @@ Hold a scroll button to choose the endpoint. With [Gesture Visualization](#commo
 | Quick Press Window | 150 ms | Release within this window for the minimum distance. Hold longer to go farther. |
 | Time to Screen Edge | 800 ms | Total hold time to reach the edge, including the quick press window. The maximum is 1,000 ms. |
 
-With the defaults, a **100 ms** press gives you the short swipe. At **500 ms** the arrow is partway to the edge. At **800 ms** it reaches the edge from any starting point with enough room. Holding longer keeps it there. Every swipe uses the same `Scroll Duration` once released.
+With the defaults, a **100 ms** press gives you the short swipe. At **500 ms** the arrow is partway to the edge. At **800 ms** it reaches the edge from any starting point with enough room. Holding longer keeps it there. The same `Scroll Duration` setting applies to quick presses and full holds.
 
 Under `Quick Press`, set the window to `0 ms` to start adjusting distance immediately. The window can't exceed `Time to Screen Edge` under `Full Hold`. Shorten the window first if you need a shorter total time.
 
