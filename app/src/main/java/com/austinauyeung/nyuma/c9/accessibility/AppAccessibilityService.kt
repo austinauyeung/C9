@@ -65,7 +65,7 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
         lateinit var overlay: OverlayManager
         val core = CoreManager(
             this@AppAccessibilityService, settings, orientation, scope,
-            refreshInputPriority = { refreshConditions(inputCheck = true) },
+            refreshInputPriority = { checkApp -> refreshConditions(inputCheck = true, checkApp = checkApp) },
         ) { held ->
             ::overlay.isInitialized && overlay.applyTouch(held)
         }
@@ -254,13 +254,13 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
         return runCatching { (windowHeightMethod?.invoke(imm) as? Int ?: 0) > 0 }.getOrDefault(false)
     }
 
-    private fun Connection.refreshConditions(inputCheck: Boolean = false) {
+    private fun Connection.refreshConditions(inputCheck: Boolean = false, checkApp: Boolean = false) {
         try {
             // Input can arrive before Android reports a window change.
             val locked = policy.lock && keyguardManager.isKeyguardLocked
             val typing = policy.keyboard && !locked && keyboardVisible()
             val wasBlocked = conditions?.systemHasPriority == true
-            if (inputCheck && (locked || typing) == wasBlocked) return
+            if (inputCheck && !checkApp && (locked || typing) == wasBlocked) return
             // Don't wait for a foreground app's accessibility tree to start passing keys through.
             val currentApp = if (locked || (inputCheck && typing)) {
                 conditions?.app
@@ -269,6 +269,10 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
             }
             val next = policy.resolve(currentApp, imeVisible = typing, locked = locked)
             if (next == conditions) return
+            // The destination may use the same cursor. Drop the old app's input before
+            // the entry delay, including any swipe or final grid digit awaiting key-up.
+            val previousApp = conditions?.app
+            if (previousApp != null && previousApp != next.app) core.onForegroundAppChanged()
             conditions = next
             behaviorJob?.cancel()
             // A shortcut or key handler needs the new priority before it continues.

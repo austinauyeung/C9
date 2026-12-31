@@ -114,6 +114,11 @@ internal class ButtonRouting {
 
     fun isHeld(key: PhysicalButton): Boolean = key in held
 
+    fun canStartGestureOnRelease(key: PhysicalButton): Boolean = when (held[key]?.action) {
+        is ButtonAction.Cell, is ButtonAction.Scroll -> true
+        else -> false
+    }
+
     fun isInterrupted(key: PhysicalButton, downTime: Long, down: Boolean, repeat: Boolean, canceled: Boolean): Boolean {
         val press = held[key] ?: return false
         // A new physical press can also signal that a previous UP was lost.

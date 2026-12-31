@@ -80,6 +80,26 @@ class InputRoutingTest {
     }
 
     @Test
+    fun interruptedScrollAndGridReleasesCannotActOnTheNextApp() {
+        for ((cursor, code) in listOf(OverlayMode.CURSOR to KeyEvent.KEYCODE_8, OverlayMode.GRID to KeyEvent.KEYCODE_9)) {
+            mode = cursor
+            val key = PhysicalButton(1, code)
+            assertFalse(router.canStartGestureOnRelease(key))
+            assertTrue(button(code, true))
+            assertTrue(router.canStartGestureOnRelease(key))
+            val count = commands.size
+            router.interrupt()
+            assertFalse(router.canStartGestureOnRelease(key))
+            assertTrue(button(code, true, repeat = true))
+            assertTrue(button(code, false))
+            assertEquals(count, commands.size)
+            assertTrue(button(code, true))
+            assertTrue(button(code, false))
+            assertEquals(count + 2, commands.size)
+        }
+    }
+
+    @Test
     fun blockedInputPassesNewKeysThroughAndFinishesOnlyPreviouslyConsumedPresses() {
         settings = settings.copy(activationDuration = 0L)
         val tap = KeyEvent.KEYCODE_5

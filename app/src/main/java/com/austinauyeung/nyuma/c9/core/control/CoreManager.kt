@@ -37,7 +37,7 @@ class CoreManager(
     private val settingsFlow: StateFlow<OverlaySettings>,
     private val orientationHandler: OrientationHandler,
     private val mainScope: CoroutineScope,
-    private val refreshInputPriority: () -> Unit,
+    private val refreshInputPriority: (checkApp: Boolean) -> Unit,
     private val applyTouch: suspend (Boolean) -> Boolean,
 ) {
     private lateinit var gestureManager: GestureManager
@@ -147,7 +147,8 @@ class CoreManager(
             val key = PhysicalButton(event.deviceId, event.keyCode)
             val repeating = event.repeatCount > 0
             // A release can commit a pending swipe, tap or grid selection.
-            if ((down && !repeating) || (!down && buttons.isHeld(key))) refreshInputPriority()
+            if (down && !repeating) refreshInputPriority(false)
+            if (!down && buttons.isHeld(key)) refreshInputPriority(buttons.canStartGestureOnRelease(key))
             if (!buttons.inputBlocked) Logger.d { "Key event: $event" }
             // Android uptime excludes queue and overlay latency from a completed hold.
             val timeMs = if (down) event.downTime else event.eventTime
@@ -183,7 +184,7 @@ class CoreManager(
             activationMode = action.mode
             activation = mainScope.launch {
                 delay(action.duration)
-                if (action.duration > 0) refreshInputPriority()
+                if (action.duration > 0) refreshInputPriority(false)
                 when (action.mode) {
                     OverlayMode.GRID -> activateGridMode(keymapToggle = true)
                     OverlayMode.CURSOR -> activateCursorMode(keymapToggle = true)
@@ -275,6 +276,12 @@ class CoreManager(
     internal val pendingSwipe get() = gestureManager.pendingSwipe
 
     fun getGesturePaths(): StateFlow<List<GesturePath>> = gestureManager.gesturePaths
+
+    internal fun onForegroundAppChanged() {
+        if (closed || (!gridStateManager.isGridVisible() && !cursorStateManager.isCursorVisible())) return
+        interruptInput()
+        gridStateManager.resetToMainGrid()
+    }
 
     fun interruptInput() {
         if (closed) return
