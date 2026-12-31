@@ -9,6 +9,7 @@ import com.austinauyeung.nyuma.c9.core.constants.GestureConstants
 import com.austinauyeung.nyuma.c9.core.control.ButtonAction
 import com.austinauyeung.nyuma.c9.core.control.GestureRepeater
 import com.austinauyeung.nyuma.c9.core.control.InputQueue
+import com.austinauyeung.nyuma.c9.core.domain.GestureStyle
 import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
 import com.austinauyeung.nyuma.c9.core.domain.ScrollDirection
 import com.austinauyeung.nyuma.c9.core.domain.ScrollHoldMode
@@ -466,6 +467,26 @@ class PhysicalScrollTest {
                 assertEquals(expected, f.swipes.single().first.end)
                 assertEquals(Offset(anchor.x, 0f), pending.target(pending.progressAt(900L)))
             }
+        }
+    }
+
+    @Test
+    fun continuousScrollRequiresRoomForASwipeEvenAtTheLastPixel() = runBlocking {
+        for (style in GestureStyle.entries) for (natural in listOf(false, true)) {
+            val f = Fixture(this, OverlaySettings(gestureStyle = style, useNaturalScrolling = natural), touchSlop = 16)
+            val edge = if (natural) 499f else 0f
+            val inward = if (natural) -1f else 1f
+            val right = ButtonAction.Scroll(ScrollDirection.RIGHT)
+            for (gap in listOf(0f, 1f, 16f, 17f)) {
+                f.repeater.scroll(right, 100L, true) { Offset(edge + inward * gap, 250f) }
+                f.repeater.release(right, 150L)
+            }
+            assertTrue(f.swipes.isEmpty())
+            assertTrue(f.manager.isReady.value)
+            f.repeater.scroll(right, 200L, true) { Offset(edge + inward * 18f, 250f) }
+            f.repeater.release(right, 250L)
+            assertEquals(Offset(edge, 250f), f.swipes.single().first.end)
+            f.manager.cleanup()
         }
     }
 

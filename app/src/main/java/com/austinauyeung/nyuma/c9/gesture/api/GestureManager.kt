@@ -1,6 +1,7 @@
 package com.austinauyeung.nyuma.c9.gesture.api
 
 import androidx.compose.ui.geometry.Offset
+import com.austinauyeung.nyuma.c9.core.constants.GestureConstants
 import com.austinauyeung.nyuma.c9.core.domain.GestureStyle
 import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
 import com.austinauyeung.nyuma.c9.core.domain.ScrollDirection
@@ -160,6 +161,8 @@ class GestureManager(
         forceFixed: Boolean,
     ): Boolean {
         val path = FingerPath(dimensions.toScreen(start), dimensions.toScreen(end))
+        // Clipping a continuous scroll at the edge can turn every repeat into a tap.
+        if ((path.end - path.start).getDistance() < GestureConstants.minimumSwipePixels(touchSlopPx)) return false
         return motion(settingsFlow.value, path, null, duration, forceFixed) {
             visualizeScroll(direction, start.x, start.y, end.x, end.y, duration)
         }
