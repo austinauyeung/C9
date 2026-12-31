@@ -13,6 +13,8 @@ Open `C9 > Scroll Options > Scroll Button Behavior`. Try holding D-pad down in t
 | [Continuous](#continuous) | Swipe immediately and repeat while held. |
 | [Swipe on release](#swipe-on-release) | Hold to choose the distance. Release for one swipe. |
 
+**Where you swipe matters.** Aim at the area you want to scroll and swipe in a direction it supports. If the swipe stays inside a button or goes sideways across a clickable row in a vertical list, the app may treat it as a tap or long press.
+
 **Natural Scrolling** reverses the swipe. By default, pressing down swipes upward to move down a page. Turn it on to swipe downward instead.
 
 **Scroll Duration** sets the length of the gesture in milliseconds. Each mode saves its own duration. A shorter duration means a faster swipe over the same distance. C9 may speed up a very short swipe to keep it from registering as a long press. The endpoint stays the same.
