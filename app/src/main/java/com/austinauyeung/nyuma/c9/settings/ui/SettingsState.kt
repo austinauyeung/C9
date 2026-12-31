@@ -54,11 +54,8 @@ class SettingsState(
     private fun updateSettings(transform: (OverlaySettings) -> OverlaySettings) {
         save(R.string.settings_save_failed) {
             val result = settingsRepository.editSettings(transform)
-            when {
-                result.isValid -> null
-                OverlaySettings.DUPLICATE_KEY in result.errors -> R.string.settings_conflicting_keys
-                else -> R.string.settings_adjusted
-            }
+            // Dependent sliders reflect any clamping. Only a rejected key change needs a notice.
+            if (OverlaySettings.DUPLICATE_KEY in result.errors) R.string.settings_conflicting_keys else null
         }
     }
 

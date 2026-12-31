@@ -6,6 +6,7 @@ import com.austinauyeung.nyuma.c9.core.constants.GestureConstants
 import com.austinauyeung.nyuma.c9.core.constants.GridConstants
 import com.austinauyeung.nyuma.c9.core.domain.GestureStyle
 import com.austinauyeung.nyuma.c9.core.domain.ScreenEdgeBehavior
+import com.austinauyeung.nyuma.c9.core.domain.ScrollHoldMode
 import com.austinauyeung.nyuma.c9.cursor.domain.ControlScheme
 import com.austinauyeung.nyuma.c9.cursor.domain.IconAlignment
 import com.austinauyeung.nyuma.c9.grid.domain.GridLineVisibility
@@ -62,11 +63,18 @@ data class OverlaySettings(
     val cursorImageAlignment: IconAlignment = Defaults.Settings.CURSOR_IMAGE_ALIGNMENT,
     val clickableImageAlignment: IconAlignment = Defaults.Settings.CLICKABLE_IMAGE_ALIGNMENT,
     val scrollToggleImageAlignment: IconAlignment = Defaults.Settings.SCROLL_TOGGLE_IMAGE_ALIGNMENT,
+    val scrollHoldMode: ScrollHoldMode = ScrollHoldMode.REPEAT,
+    val swipeDuration: Long = scrollDuration,
+    val releaseTuning: ScrollTuning? = null,
+    val quickSwipePercent: Int = GestureConstants.DEFAULT_QUICK_SWIPE_PERCENT,
+    // Stored for backward compatibility. Only controls whether repeats have a distinct target.
     val useAdvancedScrolling: Boolean = Defaults.Settings.USE_ADVANCED_SCROLLING,
     val continuousScrollDuration: Long = Defaults.Settings.CONTINUOUS_SCROLL_DURATION,
     val continuousScrollMultiplier: Float = Defaults.Settings.CONTINUOUS_SCROLL_MULTIPLIER,
     val continuousScrollAccelerationStart: Long = Defaults.Settings.CONTINUOUS_SCROLL_ACCELERATION_START,
     val continuousScrollAccelerationDuration: Long = Defaults.Settings.CONTINUOUS_SCROLL_ACCELERATION_DURATION,
+    // v3.0.4 had one switch for both repeat and edge targets. They can now be edited independently.
+    val useCustomEdgeScrolling: Boolean = useAdvancedScrolling,
     val edgeScrollDuration: Long = Defaults.Settings.EDGE_SCROLL_DURATION,
     val edgeScrollMultiplier: Float = Defaults.Settings.EDGE_SCROLL_MULTIPLIER,
     val edgeScrollAccelerationStart: Long = Defaults.Settings.EDGE_SCROLL_ACCELERATION_START,
@@ -93,6 +101,17 @@ data class OverlaySettings(
         internal const val DUPLICATE_KEY = "Grid and cursor activation keys must be different"
         private val hexColor = Regex("[0-9a-fA-F]{6}([0-9a-fA-F]{2})?")
     }
+
+    val effectiveEdgeScrollDuration: Long
+        get() = if (useCustomEdgeScrolling) edgeScrollDuration else Defaults.Settings.EDGE_SCROLL_DURATION
+
+    val effectiveEdgeScrollMultiplier: Float
+        get() = if (useCustomEdgeScrolling) edgeScrollMultiplier else Defaults.Settings.EDGE_SCROLL_MULTIPLIER
+
+    fun withEdgeScroll(
+        duration: Long = effectiveEdgeScrollDuration,
+        multiplier: Float = effectiveEdgeScrollMultiplier,
+    ) = copy(useCustomEdgeScrolling = true, edgeScrollDuration = duration, edgeScrollMultiplier = multiplier)
 
     val hasKeyConflict: Boolean
         get() = gridActivationKey != KEY_NONE && gridActivationKey == cursorActivationKey
@@ -165,6 +184,22 @@ data class OverlaySettings(
             cursorActivationKey = if (hasKeyConflict) KEY_NONE else cursorKey ?: KEY_NONE,
             scrollDuration = duration,
             scrollMultiplier = distance,
+            swipeDuration = swipeDuration.bound(
+                GestureConstants.MIN_SCROLL_DURATION, GestureConstants.MAX_SCROLL_DURATION, "Swipe duration"
+            ),
+            quickSwipePercent = quickSwipePercent.bound(
+                GestureConstants.MIN_QUICK_SWIPE_PERCENT, GestureConstants.MAX_QUICK_SWIPE_PERCENT, "Quick swipe distance"
+            ),
+            releaseTuning = releaseTuning?.let { tuning ->
+                tuning.copy(
+                    duration = tuning.duration.bound(GestureConstants.MIN_SCROLL_DURATION, duration, "Release duration"),
+                    // Keep v2's cap round-trippable in backups. It no longer limits travel.
+                    distance = tuning.distance.finiteOr(1f, "Release distance")
+                        .bound(GestureConstants.MIN_SCROLL_MULTIPLIER, 1f, "Release distance"),
+                    startMs = tuning.startMs.bound(0L, GestureConstants.MAX_MAX_ACCELERATION_START, "Release start"),
+                    rampMs = tuning.rampMs.bound(0L, GestureConstants.MAX_MAX_ACCELERATION_DURATION, "Release ramp"),
+                ).limitReleaseTiming()
+            },
             continuousScrollDuration = continuousScrollDuration.bound(
                 GestureConstants.MIN_SCROLL_DURATION, duration, "Continuous scroll duration"
             ),

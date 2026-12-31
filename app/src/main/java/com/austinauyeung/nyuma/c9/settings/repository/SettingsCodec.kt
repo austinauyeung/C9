@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.austinauyeung.nyuma.c9.settings.domain.IconRole
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
+import com.austinauyeung.nyuma.c9.settings.domain.ScrollTuning
 
 /** Converts between C9's stored preferences and the in-memory settings model. */
 internal object SettingsCodec {
@@ -60,11 +61,20 @@ internal object SettingsCodec {
     private val CURSOR_IMAGE_ALIGNMENT = stringPreferencesKey("cursor_image_alignment")
     private val CLICKABLE_IMAGE_ALIGNMENT = stringPreferencesKey("clickable_image_alignment")
     private val SCROLL_TOGGLE_IMAGE_ALIGNMENT = stringPreferencesKey("scroll_toggle_image_alignment")
+    private val SCROLL_HOLD_MODE = stringPreferencesKey("scroll_hold_mode")
+    private val SWIPE_DURATION = longPreferencesKey("swipe_duration")
+    private val QUICK_SWIPE_PERCENT = intPreferencesKey("quick_swipe_percent")
+    // The old full-hold duration is part of the saved timing group in earlier backups.
+    private val RELEASE_DURATION = longPreferencesKey("release_scroll_duration")
+    private val RELEASE_DISTANCE = floatPreferencesKey("release_scroll_distance")
+    private val RELEASE_START = longPreferencesKey("release_scroll_start")
+    private val RELEASE_RAMP = longPreferencesKey("release_scroll_ramp")
     private val USE_ADVANCED_SCROLLING = booleanPreferencesKey("use_advanced_scrolling")
     private val CONTINUOUS_SCROLL_DURATION = longPreferencesKey("continuous_scroll_duration")
     private val CONTINUOUS_SCROLL_MULTIPLIER = floatPreferencesKey("continuous_scroll_multiplier")
     private val CONTINUOUS_SCROLL_ACCELERATION_START = longPreferencesKey("continuous_scroll_acceleration_start")
     private val CONTINUOUS_SCROLL_ACCELERATION_DURATION = longPreferencesKey("continuous_scroll_acceleration_duration")
+    private val USE_CUSTOM_EDGE_SCROLLING = booleanPreferencesKey("use_custom_edge_scrolling")
     private val EDGE_SCROLL_DURATION = longPreferencesKey("edge_scroll_duration")
     private val EDGE_SCROLL_MULTIPLIER = floatPreferencesKey("edge_scroll_multiplier")
     private val EDGE_SCROLL_ACCELERATION_START = longPreferencesKey("edge_scroll_acceleration_start")
@@ -212,6 +222,8 @@ internal object SettingsCodec {
             onWarning,
         )
 
+        val advanced = preferences[USE_ADVANCED_SCROLLING] ?: OverlaySettings.DEFAULT.useAdvancedScrolling
+        val scrollDuration = preferences[SCROLL_DURATION] ?: OverlaySettings.DEFAULT.scrollDuration
         return OverlaySettings(
             activationDuration = preferences[ACTIVATION_DURATION]
                 ?: OverlaySettings.DEFAULT.activationDuration,
@@ -250,8 +262,7 @@ internal object SettingsCodec {
             cursorEdgeBehavior = cursorEdgeBehavior,
             gestureStyle = gestureStyle,
             toggleHold = preferences[TOGGLE_HOLD] ?: OverlaySettings.DEFAULT.toggleHold,
-            scrollDuration = preferences[SCROLL_DURATION]
-                ?: OverlaySettings.DEFAULT.scrollDuration,
+            scrollDuration = scrollDuration,
             scrollMultiplier = preferences[SCROLL_MULTIPLIER]
                 ?: OverlaySettings.DEFAULT.scrollMultiplier,
             zoomDuration = preferences[ZOOM_DURATION]
@@ -295,8 +306,26 @@ internal object SettingsCodec {
             cursorImageAlignment = cursorImageAlignment,
             clickableImageAlignment = clickableImageAlignment,
             scrollToggleImageAlignment = scrollToggleImageAlignment,
-            useAdvancedScrolling = preferences[USE_ADVANCED_SCROLLING]
-                ?: OverlaySettings.DEFAULT.useAdvancedScrolling,
+            scrollHoldMode = if (preferences[SCROLL_HOLD_MODE] == "ACCELERATE_FROM_PRESS") {
+                // The retired repeat variant maps to ordinary continuous scrolling.
+                OverlaySettings.DEFAULT.scrollHoldMode
+            } else getEnumPreference(
+                preferences, SCROLL_HOLD_MODE, OverlaySettings.DEFAULT.scrollHoldMode, "scroll hold mode", onWarning,
+            ),
+            // Quick Swipe Duration used to share the base duration with continuous scrolling.
+            swipeDuration = preferences[SWIPE_DURATION] ?: scrollDuration,
+            quickSwipePercent = preferences[QUICK_SWIPE_PERCENT] ?: OverlaySettings.DEFAULT.quickSwipePercent,
+            releaseTuning = preferences[RELEASE_DURATION]?.let { duration ->
+                val distance = preferences[RELEASE_DISTANCE]
+                val start = preferences[RELEASE_START]
+                val ramp = preferences[RELEASE_RAMP]
+                if (distance == null || start == null || ramp == null) {
+                    onWarning("Incomplete release settings")
+                    null
+                } else ScrollTuning(duration, distance, start, ramp)
+            },
+            useAdvancedScrolling = advanced,
+            useCustomEdgeScrolling = preferences[USE_CUSTOM_EDGE_SCROLLING] ?: advanced,
             continuousScrollDuration = preferences[CONTINUOUS_SCROLL_DURATION]
                 ?: OverlaySettings.DEFAULT.continuousScrollDuration,
             continuousScrollMultiplier = preferences[CONTINUOUS_SCROLL_MULTIPLIER]
@@ -385,11 +414,32 @@ internal object SettingsCodec {
         preferences[CURSOR_IMAGE_ALIGNMENT] = settings.cursorImageAlignment.name
         preferences[CLICKABLE_IMAGE_ALIGNMENT] = settings.clickableImageAlignment.name
         preferences[SCROLL_TOGGLE_IMAGE_ALIGNMENT] = settings.scrollToggleImageAlignment.name
+        if (settings.scrollHoldMode == OverlaySettings.DEFAULT.scrollHoldMode) preferences.remove(SCROLL_HOLD_MODE)
+        else preferences[SCROLL_HOLD_MODE] = settings.scrollHoldMode.name
+        if (settings.swipeDuration == settings.scrollDuration) preferences.remove(SWIPE_DURATION)
+        else preferences[SWIPE_DURATION] = settings.swipeDuration
+        if (settings.quickSwipePercent == OverlaySettings.DEFAULT.quickSwipePercent) preferences.remove(QUICK_SWIPE_PERCENT)
+        else preferences[QUICK_SWIPE_PERCENT] = settings.quickSwipePercent
+        val release = settings.releaseTuning
+        if (release == null) {
+            preferences.remove(RELEASE_DURATION)
+            preferences.remove(RELEASE_DISTANCE)
+            preferences.remove(RELEASE_START)
+            preferences.remove(RELEASE_RAMP)
+        } else {
+            preferences[RELEASE_DURATION] = release.duration
+            preferences[RELEASE_DISTANCE] = release.distance
+            preferences[RELEASE_START] = release.startMs
+            preferences[RELEASE_RAMP] = release.rampMs
+        }
         preferences[USE_ADVANCED_SCROLLING] = settings.useAdvancedScrolling
         preferences[CONTINUOUS_SCROLL_DURATION] = settings.continuousScrollDuration
         preferences[CONTINUOUS_SCROLL_MULTIPLIER] = settings.continuousScrollMultiplier
         preferences[CONTINUOUS_SCROLL_ACCELERATION_START] = settings.continuousScrollAccelerationStart
         preferences[CONTINUOUS_SCROLL_ACCELERATION_DURATION] = settings.continuousScrollAccelerationDuration
+        // Keep the legacy representation until the two sets of controls diverge.
+        if (settings.useCustomEdgeScrolling == settings.useAdvancedScrolling) preferences.remove(USE_CUSTOM_EDGE_SCROLLING)
+        else preferences[USE_CUSTOM_EDGE_SCROLLING] = settings.useCustomEdgeScrolling
         preferences[EDGE_SCROLL_DURATION] = settings.edgeScrollDuration
         preferences[EDGE_SCROLL_MULTIPLIER] = settings.edgeScrollMultiplier
         preferences[EDGE_SCROLL_ACCELERATION_START] = settings.edgeScrollAccelerationStart

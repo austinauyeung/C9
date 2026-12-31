@@ -28,6 +28,7 @@ import com.austinauyeung.nyuma.c9.core.logs.Logger
 import com.austinauyeung.nyuma.c9.core.ui.AppTheme
 import com.austinauyeung.nyuma.c9.cursor.ui.CursorOverlay
 import com.austinauyeung.nyuma.c9.gesture.ui.GestureVisualization
+import com.austinauyeung.nyuma.c9.gesture.ui.SwipePreview
 import com.austinauyeung.nyuma.c9.grid.ui.GridOverlay
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 import kotlinx.coroutines.CoroutineScope
@@ -205,6 +206,11 @@ class OverlayManager(
                             settings = currentSettings,
                             dimensions = dimensions
                         )
+                    }
+
+                    if (currentSettings.showGestureVisualization) {
+                        val swipe by coreManager.pendingSwipe.collectAsState()
+                        swipe?.let { SwipePreview(it, dimensions, currentSettings.visualSize) }
                     }
 
                     if (currentSettings.showGestureVisualization && currentGesturePaths.isNotEmpty()) {

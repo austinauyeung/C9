@@ -152,16 +152,16 @@ class InputRoutingTest {
                 if (!active) done.complete(Unit)
                 true
             },
-            handle = { action, down -> events.add("$action $down") },
+            handle = { action, down, _ -> events.add("$action $down") },
             onFailure = { throw it }
         )
         try {
             val tap = ButtonAction.Tap
             val move = ButtonAction.Move(CursorDirection.LEFT)
-            queue.enqueue(tap, true)
-            queue.enqueue(move, true)
-            queue.enqueue(tap, false)
-            queue.enqueue(move, false)
+            queue.enqueue(tap, true, 0L)
+            queue.enqueue(move, true, 0L)
+            queue.enqueue(tap, false, 0L)
+            queue.enqueue(move, false, 0L)
             withTimeout(2000) { done.await() }
             assertEquals(
                 listOf("touch true", "$tap true", "$move true", "$tap false", "$move false", "touch false"),
@@ -170,7 +170,7 @@ class InputRoutingTest {
         } finally {
             queue.close()
         }
-        assertFalse(queue.enqueue(ButtonAction.Tap, true))
+        assertFalse(queue.enqueue(ButtonAction.Tap, true, 0L))
     }
 
     @Test
@@ -183,19 +183,19 @@ class InputRoutingTest {
                 if (active && waiting.complete(Unit)) awaitCancellation()
                 true
             },
-            handle = { action, down ->
+            handle = { action, down, _ ->
                 assertEquals(ButtonAction.Disabled, action)
                 if (!down) finished.complete(Unit)
             },
             onFailure = { throw it }
         )
         try {
-            queue.enqueue(ButtonAction.Tap, true)
-            queue.enqueue(ButtonAction.Tap, false)
+            queue.enqueue(ButtonAction.Tap, true, 0L)
+            queue.enqueue(ButtonAction.Tap, false, 0L)
             withTimeout(2000) { waiting.await() }
             queue.interrupt()
-            queue.enqueue(ButtonAction.Disabled, true)
-            queue.enqueue(ButtonAction.Disabled, false)
+            queue.enqueue(ButtonAction.Disabled, true, 0L)
+            queue.enqueue(ButtonAction.Disabled, false, 0L)
             withTimeout(2000) { finished.await() }
         } finally {
             queue.close()
@@ -211,7 +211,7 @@ class InputRoutingTest {
         queue = InputQueue(
             this,
             applyTouch = { active -> !active || failures > 0 },
-            handle = { _, down ->
+            handle = { _, down, _ ->
                 if (failures == 1) error("Handler failure")
                 if (!down) finished.complete(Unit)
             },
@@ -220,15 +220,15 @@ class InputRoutingTest {
                 failures++
                 if (failures == 1) restored.complete(Unit)
                 else {
-                    queue.enqueue(ButtonAction.Tap, true)
-                    queue.enqueue(ButtonAction.Tap, false)
+                    queue.enqueue(ButtonAction.Tap, true, 0L)
+                    queue.enqueue(ButtonAction.Tap, false, 0L)
                 }
             }
         )
         try {
-            queue.enqueue(ButtonAction.Tap, true)
+            queue.enqueue(ButtonAction.Tap, true, 0L)
             withTimeout(2000) { restored.await() }
-            queue.enqueue(ButtonAction.Tap, true)
+            queue.enqueue(ButtonAction.Tap, true, 0L)
             withTimeout(2000) { finished.await() }
             assertEquals(2, failures)
         } finally {

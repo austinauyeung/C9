@@ -7,6 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.austinauyeung.nyuma.c9.core.constants.GestureConstants
 import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
@@ -44,26 +45,20 @@ fun GestureVisualization(
     modifier: Modifier = Modifier,
     settings: OverlaySettings? = null
 ) {
-    var visualSize = settings?.visualSize?.toFloat() ?: GestureConstants.DEFAULT_SIZE.toFloat()
-    visualSize *= GestureConstants.SIZE_MULTIPLIER * dimensions.getScreenScaleFactor()
-    val circleColor = Color.White.copy(alpha = 0.8f)
-    val outline = remember(visualSize) { Stroke(width = visualSize * 0.3f) }
+    val radius = dimensions.visualRadius(settings?.visualSize ?: GestureConstants.DEFAULT_SIZE)
+    val outline = remember(radius) { Stroke(width = radius * 0.3f) }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        gesturePaths.forEach { gesturePath ->
-            drawCircle(
-                color = Color.Black,
-                radius = visualSize,
-                center = gesturePath.currentPosition,
-                style = outline,
-            )
-            drawCircle(
-                color = circleColor,
-                radius = visualSize,
-                center = gesturePath.currentPosition,
-            )
-        }
+        gesturePaths.forEach { path -> drawTouchPoint(path.currentPosition, radius, outline) }
     }
+}
+
+internal fun ScreenDimensions.visualRadius(size: Int): Float =
+    size * GestureConstants.SIZE_MULTIPLIER * getScreenScaleFactor()
+
+internal fun DrawScope.drawTouchPoint(center: Offset, radius: Float, outline: Stroke) {
+    drawCircle(Color.Black, radius, center, style = outline)
+    drawCircle(Color.White.copy(alpha = 0.8f), radius, center)
 }
 
 fun calculateInterpolatedPosition(

@@ -13,9 +13,14 @@ data class ScreenDimensions(
     val originY: Int = 0,
 ) {
     /** The overlay works in local pixels. Android hit testing and injection use screen pixels. */
-    fun toScreen(point: Offset): Offset = Offset(
-        originX + point.x.coerceIn(0f, (width - 1).coerceAtLeast(0).toFloat()),
-        originY + point.y.coerceIn(0f, (height - 1).coerceAtLeast(0).toFloat()),
+    fun toScreen(point: Offset): Offset {
+        val local = clampToPixel(point)
+        return Offset(originX + local.x, originY + local.y)
+    }
+
+    internal fun clampToPixel(point: Offset) = Offset(
+        point.x.coerceIn(0f, (width - 1).coerceAtLeast(0).toFloat()),
+        point.y.coerceIn(0f, (height - 1).coerceAtLeast(0).toFloat()),
     )
 
     fun inset(left: Int, top: Int, right: Int, bottom: Int): ScreenDimensions {

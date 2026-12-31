@@ -2,6 +2,7 @@ package com.austinauyeung.nyuma.c9.core.control
 
 import android.accessibilityservice.AccessibilityService
 import android.view.KeyEvent
+import android.view.ViewConfiguration
 import androidx.compose.ui.geometry.Offset
 import com.austinauyeung.nyuma.c9.C9
 import com.austinauyeung.nyuma.c9.core.control.ModeCoordinator.OverlayMode
@@ -64,7 +65,8 @@ class CoreManager(
             C9.getInstance().setShizukuGestureStrategy(shizuku)
             installedStrategy = true
             gestureManager = GestureManager(
-                DefaultGestureStrategy(service), shizuku, settingsFlow, dimensions, mainScope
+                DefaultGestureStrategy(service), shizuku, settingsFlow, dimensions, mainScope,
+                touchSlopPx = ViewConfiguration.get(service).scaledTouchSlop,
             )
             gridStateManager = GridStateManager(gestureManager, settingsFlow, dimensions) {
                 modeCoordinator.deactivate(OverlayMode.GRID, fromAutoHide = false)
@@ -142,6 +144,8 @@ class CoreManager(
         try {
             Logger.d { "Key event: $event" }
             val key = PhysicalButton(event.deviceId, event.keyCode)
+            // Android uptime excludes queue and overlay latency from a completed hold.
+            val timeMs = if (down) event.downTime else event.eventTime
             val repeating = event.repeatCount > 0
             if (buttons.isInterrupted(key, event.downTime, down, repeating, event.isCanceled)) interruptInput()
             val mode = modeCoordinator.activeMode.value
@@ -155,7 +159,7 @@ class CoreManager(
                         orientationHandler.getCurrentOrientation()
                     )
                 },
-                dispatch = ::dispatchButton,
+                dispatch = { action, pressed -> dispatchButton(action, pressed, timeMs) },
             )
         } catch (error: Exception) {
             Logger.e("Error processing key event", error)
@@ -164,8 +168,8 @@ class CoreManager(
         }
     }
 
-    private fun dispatchButton(action: ButtonAction, down: Boolean): Boolean {
-        if (action !is ButtonAction.Activate) return input.enqueue(action, down)
+    private fun dispatchButton(action: ButtonAction, down: Boolean, timeMs: Long): Boolean {
+        if (action !is ButtonAction.Activate) return input.enqueue(action, down, timeMs)
         // Activation never changes touch flags. Its timer starts inside the callback, even
         // when the activating DOWN is allowed through to the foreground application.
         if (down) {
@@ -201,10 +205,10 @@ class CoreManager(
         activationMode = null
     }
 
-    private suspend fun processButton(action: ButtonAction, down: Boolean) {
+    private suspend fun processButton(action: ButtonAction, down: Boolean, timeMs: Long) {
         when (modeCoordinator.activeMode.value) {
-            OverlayMode.GRID -> gridActions.handle(action, down)
-            OverlayMode.CURSOR -> cursorActions.handle(action, down)
+            OverlayMode.GRID -> gridActions.handle(action, down, timeMs)
+            OverlayMode.CURSOR -> cursorActions.handle(action, down, timeMs)
             else -> Unit
         }
     }
@@ -232,6 +236,8 @@ class CoreManager(
     fun updateGestureVisualization(showGestures: Boolean) {
         gestureManager.updateGestureVisibility(showGestures)
     }
+
+    internal val pendingSwipe get() = gestureManager.pendingSwipe
 
     fun getGesturePaths(): StateFlow<List<GesturePath>> = gestureManager.gesturePaths
 

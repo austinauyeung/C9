@@ -4,7 +4,6 @@ import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
 import com.austinauyeung.nyuma.c9.accessibility.AppAccessibilityService
 import com.austinauyeung.nyuma.c9.core.constants.CursorConstants
-import com.austinauyeung.nyuma.c9.core.constants.GestureConstants
 import com.austinauyeung.nyuma.c9.core.control.ButtonAction
 import com.austinauyeung.nyuma.c9.core.control.GestureRepeater
 import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
@@ -64,17 +63,17 @@ class CursorActionHandler(
         lastDragPosition = null
     }
 
-    internal suspend fun handle(action: ButtonAction, down: Boolean) {
+    internal suspend fun handle(action: ButtonAction, down: Boolean, timeMs: Long) {
         when (action) {
             is ButtonAction.Move -> if (down) startMoving(action.direction) else stopMoving(action.direction)
             is ButtonAction.Scroll -> {
-                if (!down) repeat.release(action)
+                if (!down) repeat.release(action, timeMs)
                 else if (!settingsFlow.value.overrideAndroid7) {
-                    repeat.scroll(action, fixedBasicRepeat = true) { cursorStateManager.cursorState.value?.position }
+                    repeat.scroll(action, timeMs, fixedBasicRepeat = true) { cursorStateManager.cursorState.value?.position }
                 }
             }
             is ButtonAction.Zoom -> {
-                if (!down) repeat.release(action)
+                if (!down) repeat.release(action, timeMs)
                 else if (!settingsFlow.value.overrideAndroid7) {
                     repeat.zoom(action, orientationProvider()) { cursorStateManager.cursorState.value?.position }
                 }
@@ -199,10 +198,10 @@ class CursorActionHandler(
             direction,
             startX = if (vertical) point.x else dimensions.width / 2f,
             startY = if (vertical) dimensions.height / 2f else point.y,
-            duration = if (settings.useAdvancedScrolling) settings.edgeScrollDuration else GestureConstants.DEFAULT_EDGE_SCROLL_DURATION,
+            duration = settings.effectiveEdgeScrollDuration,
             useNaturalScrolling = false,
             forceFixedGesture = true,
-            distanceFactor = if (settings.useAdvancedScrolling) settings.edgeScrollMultiplier else GestureConstants.DEFAULT_EDGE_SCROLL_MULTIPLIER
+            distanceFactor = settings.effectiveEdgeScrollMultiplier,
         )
     }
 }

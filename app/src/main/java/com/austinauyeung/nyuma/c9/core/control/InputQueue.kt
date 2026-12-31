@@ -12,10 +12,10 @@ import kotlinx.coroutines.launch
 internal class InputQueue(
     private val scope: CoroutineScope,
     private val applyTouch: suspend (Boolean) -> Boolean,
-    private val handle: suspend (ButtonAction, Boolean) -> Unit,
+    private val handle: suspend (ButtonAction, Boolean, Long) -> Unit,
     private val onFailure: (Exception) -> Unit,
 ) {
-    private data class Transition(val action: ButtonAction, val down: Boolean, val generation: Long)
+    private data class Transition(val action: ButtonAction, val down: Boolean, val timeMs: Long, val generation: Long)
 
     private val channel = Channel<Transition>(Channel.UNLIMITED)
     private val active = mutableSetOf<ButtonAction>()
@@ -40,17 +40,17 @@ internal class InputQueue(
         }
     }
 
-    fun enqueue(action: ButtonAction, down: Boolean) =
-        channel.trySend(Transition(action, down, generation)).isSuccess
+    fun enqueue(action: ButtonAction, down: Boolean, timeMs: Long) =
+        channel.trySend(Transition(action, down, timeMs, generation)).isSuccess
 
     private suspend fun process(item: Transition) {
         if (item.down) {
             if (!active.add(item.action)) return
             if (active.size == 1) check(applyTouch(true)) { "Could not enable touch for input" }
-            if (item.generation == generation) handle(item.action, true)
+            if (item.generation == generation) handle(item.action, true, item.timeMs)
         } else if (item.action in active) {
             try {
-                handle(item.action, false)
+                handle(item.action, false, item.timeMs)
             } finally {
                 if (item.generation == generation && active.remove(item.action) && active.isEmpty()) {
                     check(applyTouch(false)) { "Could not restore touch after input" }

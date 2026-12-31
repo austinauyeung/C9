@@ -37,7 +37,10 @@ class GestureManager(
     private val dimensionsFlow: StateFlow<ScreenDimensions>,
     private val serviceScope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val touchSlopPx: Int = 0,
 ) {
+    private val _pendingSwipe = MutableStateFlow<PendingSwipe?>(null)
+    internal val pendingSwipe = _pendingSwipe.asStateFlow()
     private val _gesturePaths = MutableStateFlow<List<GesturePath>>(emptyList())
     val gesturePaths: StateFlow<List<GesturePath>> = _gesturePaths.asStateFlow()
     private val _isReady = MutableStateFlow(true)
@@ -98,6 +101,25 @@ class GestureManager(
         return job
     }
 
+    internal fun armSwipe(start: Offset, direction: ScrollDirection, downTimeMs: Long): PendingSwipe? = synchronized(lock) {
+        if (closed || !supportsMotion()) return null
+        val swipe = PendingSwipe(start, direction, downTimeMs, settingsFlow.value, dimensionsFlow.value, touchSlopPx)
+        if (!swipe.hasRoom) return null
+        _pendingSwipe.value = swipe
+        swipe
+    }
+
+    internal fun disarmSwipe(swipe: PendingSwipe): Boolean = _pendingSwipe.compareAndSet(swipe, null)
+
+    internal suspend fun performRelease(swipe: PendingSwipe, upTimeMs: Long) {
+        if (swipe.dimensions != dimensionsFlow.value || !supportsMotion()) return
+        val progress = swipe.progressAt(upTimeMs)
+        scrollPath(
+            swipe.dimensions, swipe.direction, swipe.start, swipe.target(progress),
+            swipe.durationMs, forceFixed = false,
+        )
+    }
+
     suspend fun performScroll(
         direction: ScrollDirection,
         startX: Float = dimensionsFlow.value.width / 2f,
@@ -108,18 +130,22 @@ class GestureManager(
         distanceFactor: Float = settingsFlow.value.scrollMultiplier,
     ): Boolean {
         val dimensions = dimensionsFlow.value
-        val vertical = direction == ScrollDirection.UP || direction == ScrollDirection.DOWN
-        val distance = dimensions.percentOfDimension(vertical, distanceFactor)
-        val delta = if (useNaturalScrolling) distance else -distance
-        val end = when (direction) {
-            ScrollDirection.UP -> dimensions.clampedOffset(startX, startY - delta)
-            ScrollDirection.DOWN -> dimensions.clampedOffset(startX, startY + delta)
-            ScrollDirection.LEFT -> dimensions.clampedOffset(startX - delta, startY)
-            ScrollDirection.RIGHT -> dimensions.clampedOffset(startX + delta, startY)
-        }
-        val path = FingerPath(dimensions.toScreen(Offset(startX, startY)), dimensions.toScreen(end))
-        return motion(settingsFlow.value, path, null, duration, forceFixedGesture) {
-            visualizeScroll(direction, startX, startY, end.x, end.y, duration)
+        val start = Offset(startX, startY)
+        val end = dimensions.scrollEnd(start, direction, distanceFactor, useNaturalScrolling)
+        return scrollPath(dimensions, direction, start, end, duration, forceFixedGesture)
+    }
+
+    private suspend fun scrollPath(
+        dimensions: ScreenDimensions,
+        direction: ScrollDirection,
+        start: Offset,
+        end: Offset,
+        duration: Long,
+        forceFixed: Boolean,
+    ): Boolean {
+        val path = FingerPath(dimensions.toScreen(start), dimensions.toScreen(end))
+        return motion(settingsFlow.value, path, null, duration, forceFixed) {
+            visualizeScroll(direction, start.x, start.y, end.x, end.y, duration)
         }
     }
 
@@ -255,6 +281,7 @@ class GestureManager(
         val jobs: List<Job>
         val tap: HeldTap?
         synchronized(lock) {
+            _pendingSwipe.value = null
             jobs = pending.toList()
             tap = held
             held = null

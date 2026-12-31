@@ -20,9 +20,7 @@
     <string name="gesture_natural_scrolling_description">Use content-based scrolling instead of standard scrolling</string>
     <string name="gesture_scroll_duration">Scroll Duration</string>
     <string name="gesture_scroll_distance">Scroll Distance</string>
-    <string name="gesture_advanced_scrolling">Advanced Scrolling</string>
-    <string name="gesture_advanced_scrolling_description">Enable advanced scrolling settings</string>
-    <string name="gesture_continuous_scrolling">Continuous Scrolling (Accelerated)</string>
+    <string name="gesture_continuous_scrolling">Continuous Scrolling</string>
     <string name="gesture_continuous_scroll_duration">Continuous Scroll Duration</string>
     <string name="gesture_continuous_scroll_distance">Continuous Scroll Distance</string>
     <string name="gesture_acceleration_start">Acceleration Start</string>

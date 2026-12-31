@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
@@ -313,9 +315,10 @@ fun SliderPreferenceItem(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     valueText: String,
+    modifier: Modifier = Modifier,
     steps: Int = 0,
     onValueChange: (Float) -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -330,6 +333,7 @@ fun SliderPreferenceItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Slider(
+                modifier = modifier,
                 value = value,
                 onValueChange = onValueChange,
                 valueRange = valueRange,
@@ -408,12 +412,8 @@ fun <T> DropdownPreferenceItem(
         modifier = Modifier.fillMaxWidth(),
         enabled = itemEnabled
     ) {
-        Row(
-            modifier = Modifier.padding(dimensionResource(R.dimen.padding_standard)),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+        DropdownLayout(description = { modifier ->
+            Column(modifier) {
                 Text(text = title, color = titleColor)
                 if (subtitle != null) {
                     Text(
@@ -423,14 +423,12 @@ fun <T> DropdownPreferenceItem(
                     )
                 }
             }
-
-            Box {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 8.dp),
-                ) {
+        }) { modifier ->
+            Box(modifier) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = selectedText,
+                        modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.bodyMedium,
                         color = subtitleColor,
                     )
@@ -455,6 +453,29 @@ fun <T> DropdownPreferenceItem(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DropdownLayout(
+    description: @Composable (Modifier) -> Unit,
+    selection: @Composable (Modifier) -> Unit,
+) {
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth().padding(dimensionResource(R.dimen.padding_standard)),
+    ) {
+        // Leave space for the description on small displays and with larger text.
+        if (maxWidth < 280.dp * LocalDensity.current.fontScale) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                description(Modifier)
+                selection(Modifier.align(Alignment.End))
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                description(Modifier.weight(1f))
+                selection(Modifier.padding(start = 8.dp))
             }
         }
     }

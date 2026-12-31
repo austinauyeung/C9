@@ -80,7 +80,7 @@ class ButtonRoutingTest {
         )
         assertTrue(KeyEvent.keyCodeToString(key), consumed)
         val command = checkNotNull(captured)
-        if (grid.isGridVisible()) gridKeys.handle(command, down) else cursorKeys.handle(command, down)
+        if (grid.isGridVisible()) gridKeys.handle(command, down, event.eventTime) else cursorKeys.handle(command, down, event.eventTime)
     }
 
     private suspend fun press(key: Int) {

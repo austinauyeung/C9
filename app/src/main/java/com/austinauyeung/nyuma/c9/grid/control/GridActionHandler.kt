@@ -30,7 +30,7 @@ class GridActionHandler(
 
     fun cancelContinuousGesture() = repeat.cancel()
 
-    internal suspend fun handle(action: ButtonAction, down: Boolean) {
+    internal suspend fun handle(action: ButtonAction, down: Boolean, timeMs: Long) {
         when (action) {
             is ButtonAction.Cell -> {
                 if (down && heldCell == null) {
@@ -44,14 +44,14 @@ class GridActionHandler(
             }
             is ButtonAction.Scroll, is ButtonAction.Zoom -> {
                 if (!down) {
-                    repeat.release(action)
+                    repeat.release(action, timeMs)
                     return
                 }
                 if (settingsFlow.value.overrideAndroid7) return
                 val (x, y) = gestureTarget()
                 // A grid repeat keeps the cell selected when the gesture began.
                 when (action) {
-                    is ButtonAction.Scroll -> repeat.scroll(action, fixedBasicRepeat = false) {
+                    is ButtonAction.Scroll -> repeat.scroll(action, timeMs, fixedBasicRepeat = false) {
                         Offset(x, y)
                     }
                     is ButtonAction.Zoom -> repeat.zoom(action, orientationProvider()) {
