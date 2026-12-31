@@ -1,5 +1,6 @@
 package com.austinauyeung.nyuma.c9.settings.repository
 
+import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -7,6 +8,9 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.austinauyeung.nyuma.c9.settings.domain.AppListType
+import com.austinauyeung.nyuma.c9.settings.domain.CursorBehavior
+import com.austinauyeung.nyuma.c9.settings.domain.CursorRules
 import com.austinauyeung.nyuma.c9.settings.domain.IconRole
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 import com.austinauyeung.nyuma.c9.settings.domain.ScrollTuning
@@ -81,6 +85,8 @@ internal object SettingsCodec {
     private val EDGE_SCROLL_ACCELERATION_DURATION = longPreferencesKey("edge_scroll_acceleration_duration")
     private val COLLECT_LOGS = booleanPreferencesKey("collect_logs")
     private val AUTO_HIDE_APPS = stringPreferencesKey("auto_hide_apps")
+    private val DEFAULT_CURSOR_BEHAVIOR = stringPreferencesKey("default_cursor_behavior")
+    private val CURSOR_APP_EXCEPTIONS = stringPreferencesKey("cursor_app_exceptions")
     private val CLICKABLE_APPS = stringPreferencesKey("clickable_apps")
     private val SHOW_NOTIFICATION = booleanPreferencesKey("show_notification")
     private val APPLICATION_LIST_TYPE = stringPreferencesKey("application_list_type")
@@ -128,6 +134,64 @@ internal object SettingsCodec {
 
     private fun String?.packages(): Set<String> =
         if (isNullOrBlank()) emptySet() else split(",").toSet()
+
+    private val Preferences.hasCursorRules: Boolean
+        get() = DEFAULT_CURSOR_BEHAVIOR in this || CURSOR_APP_EXCEPTIONS in this
+
+    private fun readCursorRules(preferences: Reader): CursorRules {
+        if (!preferences.source.hasCursorRules) {
+            // The old "show" side only restored a cursor hidden by the service.
+            val allow = getEnumPreference(
+                preferences, APPLICATION_LIST_TYPE, AppListType.DENY_LIST, "application list type", preferences.warn,
+            ) == AppListType.ALLOW_LIST
+            val selected = if (allow) CursorBehavior.MANUAL else CursorBehavior.HIDE_ON_ENTRY
+            return CursorRules(
+                defaultBehavior = if (allow) CursorBehavior.HIDE_ON_ENTRY else CursorBehavior.MANUAL,
+                exceptions = preferences[AUTO_HIDE_APPS].packages().filterNot { it.isBlank() }.associateWith { selected },
+            )
+        }
+
+        val default = getEnumPreference(
+            preferences, DEFAULT_CURSOR_BEHAVIOR, CursorBehavior.MANUAL, "default cursor behavior", preferences.warn,
+        )
+        val exceptions = buildMap {
+            for (entry in preferences[CURSOR_APP_EXCEPTIONS].packages()) {
+                val name = entry.substringBefore(':')
+                val value = entry.substringAfter(':', "")
+                val behavior = CursorBehavior.entries.find { it.name == value }
+                if (name.isBlank() || behavior == null) {
+                    preferences.warn("Invalid cursor app exception")
+                } else {
+                    put(name, behavior)
+                }
+            }
+        }
+        return CursorRules(default, exceptions)
+    }
+
+    private fun writeCursorRules(preferences: MutablePreferences, rules: CursorRules) {
+        preferences[DEFAULT_CURSOR_BEHAVIOR] = rules.defaultBehavior.name
+        // Package names contain neither commas nor colons. An absent entry inherits the default.
+        preferences[CURSOR_APP_EXCEPTIONS] = rules.exceptions.entries.joinToString(",") { (name, behavior) ->
+            "$name:${behavior.name}"
+        }
+    }
+
+    // Migrate atomically before the first settings emission, without normalizing any unrelated values.
+    object CursorRulesMigration : DataMigration<Preferences> {
+        override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+            AUTO_HIDE_APPS in currentData || APPLICATION_LIST_TYPE in currentData
+
+        override suspend fun migrate(currentData: Preferences): Preferences {
+            val next = currentData.toMutablePreferences()
+            if (!currentData.hasCursorRules) writeCursorRules(next, readCursorRules(Reader(currentData) {}))
+            next.remove(AUTO_HIDE_APPS)
+            next.remove(APPLICATION_LIST_TYPE)
+            return next.toPreferences()
+        }
+
+        override suspend fun cleanUp() = Unit
+    }
 
     private fun MutablePreferences.putPath(key: Preferences.Key<String>, path: String?) {
         if (path == null) remove(key) else this[key] = path
@@ -199,16 +263,6 @@ internal object SettingsCodec {
             SCROLL_TOGGLE_IMAGE_ALIGNMENT,
             OverlaySettings.DEFAULT.scrollToggleImageAlignment,
             "scroll toggle image alignment",
-            onWarning,
-        )
-
-        val autoHideApps = preferences[AUTO_HIDE_APPS].packages()
-
-        val applicationListType = getEnumPreference(
-            preferences,
-            APPLICATION_LIST_TYPE,
-            OverlaySettings.DEFAULT.applicationListType,
-            "application list type",
             onWarning,
         )
 
@@ -344,11 +398,10 @@ internal object SettingsCodec {
                 ?: OverlaySettings.DEFAULT.edgeScrollAccelerationDuration,
             collectLogs = preferences[COLLECT_LOGS]
                 ?: OverlaySettings.DEFAULT.collectLogs,
-            autoHideApps = autoHideApps,
+            cursorRules = readCursorRules(preferences),
             clickableApps = clickableApps,
             showNotification = preferences[SHOW_NOTIFICATION]
                 ?: OverlaySettings.DEFAULT.showNotification,
-            applicationListType = applicationListType,
             clickableListType = clickableListType,
             ignoreNumpad = preferences[IGNORE_NUMPAD]
                 ?: OverlaySettings.DEFAULT.ignoreNumpad,
@@ -445,10 +498,9 @@ internal object SettingsCodec {
         preferences[EDGE_SCROLL_ACCELERATION_START] = settings.edgeScrollAccelerationStart
         preferences[EDGE_SCROLL_ACCELERATION_DURATION] = settings.edgeScrollAccelerationDuration
         preferences[COLLECT_LOGS] = settings.collectLogs
-        preferences[AUTO_HIDE_APPS] = settings.autoHideApps.joinToString(",")
+        writeCursorRules(preferences, settings.cursorRules)
         preferences[CLICKABLE_APPS] = settings.clickableApps.joinToString(",")
         preferences[SHOW_NOTIFICATION] = settings.showNotification
-        preferences[APPLICATION_LIST_TYPE] = settings.applicationListType.name
         preferences[CLICKABLE_LIST_TYPE] = settings.clickableListType.name
         preferences[IGNORE_NUMPAD] = settings.ignoreNumpad
         preferences[CHECK_CLICKABLE] = settings.checkClickable

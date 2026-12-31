@@ -11,7 +11,7 @@
     <string name="general_unmapped">Unmapped</string>
     <string name="general_mapped">Mapped</string>
     <string name="general_behavior">Behavior</string>
-    <string name="general_auto_hide_summary">Automatically hide and restore the cursor</string>
+    <string name="general_auto_hide_summary">Choose when to show or hide each cursor</string>
     <string name="general_activation_duration">Activation Duration</string>
     <string name="general_activation_intercepted">Activation keys will be fully intercepted</string>
     <string name="general_activation_controls_disabled">Grid cursor reset and standard cursor control scheme toggle will be disabled</string>

@@ -224,6 +224,32 @@ class CoreManager(
         else notificationManager.showNotification(mode)
     }
 
+    /** Apply an entry/restore action without toggling an already active cursor. */
+    internal fun applyCursorMode(target: OverlayMode) {
+        val active = modeCoordinator.activeMode.value
+        if (closed || active == target) return
+
+        if (target == OverlayMode.OFF) {
+            cursorStateManager.setLastCursorPosition(null)
+        } else if (active == OverlayMode.CURSOR) {
+            cursorStateManager.setLastCursorPosition(cursorStateManager.cursorState.value?.position)
+        }
+
+        val autoHidden = target == OverlayMode.AUTOHIDDEN
+        if (active == OverlayMode.CURSOR || active == OverlayMode.GRID) {
+            // Release held buttons and pending gestures before switching overlays.
+            forceHideAllOverlays(autoHidden)
+        } else if (target == OverlayMode.OFF || autoHidden) {
+            // A different app may take focus while the keyboard or keyguard is up.
+            modeCoordinator.deactivate(active, autoHidden)
+        }
+        when (target) {
+            OverlayMode.CURSOR -> activateCursorMode()
+            OverlayMode.GRID -> activateGridMode()
+            else -> Unit
+        }
+    }
+
     fun forceHideAllOverlays(fromAutoHide: Boolean) {
         if (closed) return
         interruptInput()

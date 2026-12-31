@@ -24,7 +24,6 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import com.austinauyeung.nyuma.c9.C9
 import com.austinauyeung.nyuma.c9.core.control.CoreManager
-import com.austinauyeung.nyuma.c9.core.control.ModeCoordinator
 import com.austinauyeung.nyuma.c9.core.control.OverlayManager
 import com.austinauyeung.nyuma.c9.core.domain.OrientationHandler
 import com.austinauyeung.nyuma.c9.core.logs.Logger
@@ -35,7 +34,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 import com.austinauyeung.nyuma.c9.settings.repository.SettingsLoadState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -70,10 +68,10 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
         }
         var receiverRegistered = false
         @Volatile var ready = false
-        var lastMode = ModeCoordinator.OverlayMode.OFF
-        var previousHide: Boolean? = null
-        @Volatile var lastApp: String? = null
-        var hideJob: Job? = null
+        val cursorSession = CursorSession()
+        var policy = CursorBehaviorPolicy.from(settings.value)
+        @Volatile var conditions: CursorConditions? = null
+        var behaviorJob: Job? = null
 
         fun start() {
             val filter = IntentFilter().apply {
@@ -108,7 +106,10 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
                     disconnect()
                     return@launch
                 }
-                settings.map { AutoHidePolicy.from(it) }.distinctUntilChanged().collect { refreshConditions() }
+                settings.map { CursorBehaviorPolicy.from(it) }.distinctUntilChanged().collect {
+                    policy = it
+                    refreshConditions()
+                }
             }
         }
 
@@ -116,7 +117,7 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
             ready = false
             if (receiverRegistered) safely("unregister receiver") { unregisterReceiver(receiver) }
             receiverRegistered = false
-            hideJob?.cancel()
+            behaviorJob?.cancel()
             safely("release input") { core.cleanup() }
             safely("release orientation") { orientation.cleanup() }
             if (::overlay.isInitialized) safely("remove overlay") { overlay.cleanup() }
@@ -226,26 +227,6 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
         }
     }
 
-    private fun Connection.hideForPolicy() {
-        val mode = core.modeCoordinator.activeMode.value
-        if (mode != ModeCoordinator.OverlayMode.GRID && mode != ModeCoordinator.OverlayMode.CURSOR) return
-        lastMode = mode
-        if (mode == ModeCoordinator.OverlayMode.CURSOR) {
-            core.cursorStateManager.setLastCursorPosition(core.cursorStateManager.cursorState.value?.position)
-        }
-        forceHideAllOverlays(true)
-    }
-
-    private fun Connection.restoreIfHidden() {
-        if (core.modeCoordinator.activeMode.value != ModeCoordinator.OverlayMode.AUTOHIDDEN) return
-        // A shortcut can activate either mode even when both internal keys are unmapped.
-        when (lastMode) {
-            ModeCoordinator.OverlayMode.GRID -> core.activateGridMode()
-            ModeCoordinator.OverlayMode.CURSOR -> core.activateCursorMode()
-            else -> Unit
-        }
-    }
-
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED, AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
@@ -267,31 +248,29 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
 
     private fun Connection.refreshConditions() {
         try {
-            val policy = AutoHidePolicy.from(settings.value)
-            val currentApp = applicationWindow()?.root?.packageName?.toString() ?: lastApp
-            val appChanged = lastApp != currentApp
-            lastApp = currentApp
-            val hide = policy.shouldHide(
+            val currentApp = applicationWindow()?.root?.packageName?.toString() ?: conditions?.app
+            val next = policy.resolve(
                 currentApp,
                 imeVisible = policy.keyboard && keyboardVisible(),
                 locked = policy.lock && keyguardManager.isKeyguardLocked,
             )
-            if (hide == previousHide && !appChanged) return
-            previousHide = hide
-            hideJob?.cancel()
-            hideJob = scope.launch {
+            if (next == conditions) return
+            conditions = next
+            behaviorJob?.cancel()
+            behaviorJob = scope.launch {
                 delay(100L)
-                if (hide) hideForPolicy() else restoreIfHidden()
+                val target = cursorSession.update(next, core.modeCoordinator.activeMode.value)
+                core.applyCursorMode(target)
             }
         } catch (error: Exception) {
-            Logger.e("Could not refresh auto-hide conditions", error)
+            Logger.e("Could not refresh cursor behavior", error)
         }
     }
 
     fun showClickableInCurrentApp(): Boolean {
         val active = connection ?: return false
         val settings = active.settings.value
-        val pkg = applicationWindow()?.root?.packageName?.toString() ?: active.lastApp
+        val pkg = applicationWindow()?.root?.packageName?.toString() ?: active.conditions?.app
         return (pkg in settings.clickableApps) == (settings.clickableListType == AppListType.ALLOW_LIST)
     }
 
@@ -353,22 +332,5 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
                 super.onDestroy()
             }
         }
-    }
-}
-
-internal data class AutoHidePolicy(
-    val keyboard: Boolean,
-    val lock: Boolean,
-    val apps: Set<String>,
-    val listType: AppListType,
-) {
-    fun shouldHide(app: String?, imeVisible: Boolean, locked: Boolean): Boolean =
-        (keyboard && imeVisible) || (lock && locked) ||
-            (app != null && ((app in apps) == (listType == AppListType.DENY_LIST)))
-
-    companion object {
-        fun from(settings: OverlaySettings) = AutoHidePolicy(
-            settings.hideOnKeyboardOpen, settings.hideOnLockScreen, settings.autoHideApps, settings.applicationListType
-        )
     }
 }

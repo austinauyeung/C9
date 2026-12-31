@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.austinauyeung.nyuma.c9.settings.domain.CursorBehavior
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 import com.austinauyeung.nyuma.c9.settings.repository.SettingsCodec
 import com.austinauyeung.nyuma.c9.settings.repository.SettingsLoadState
@@ -127,15 +128,22 @@ class SettingsIntegrityTest {
         val store = TestPreferences(mutablePreferencesOf(intPreferencesKey("grid_activation_key") to 85))
         val repository = SettingsRepositoryImpl(store)
         val first = launch { repository.editSettings { it.copy(cursorSpeed = 8) } }
-        val second = launch { repository.editSettings { it.copy(autoHideApps = it.autoHideApps + "one") } }
-        val third = launch { repository.editSettings { it.copy(autoHideApps = it.autoHideApps + "two") } }
+        val second = launch {
+            repository.editSettings { it.copy(cursorRules = it.cursorRules.withException("one", CursorBehavior.SHOW_GRID)) }
+        }
+        val third = launch {
+            repository.editSettings { it.copy(cursorRules = it.cursorRules.withException("two", CursorBehavior.HIDE_ON_ENTRY)) }
+        }
         first.join()
         second.join()
         third.join()
         val current = SettingsCodec.decode(store.stored)
         assertEquals(8, current.cursorSpeed)
         assertEquals(85, current.gridActivationKey)
-        assertEquals(setOf("one", "two"), current.autoHideApps)
+        assertEquals(
+            mapOf("one" to CursorBehavior.SHOW_GRID, "two" to CursorBehavior.HIDE_ON_ENTRY),
+            current.cursorRules.exceptions,
+        )
     }
 
     @Test

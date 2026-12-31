@@ -32,17 +32,31 @@
     <string name="gesture_zoom_duration">Zoom Duration</string>
     <string name="gesture_zoom_distance">Zoom Distance</string>
 
-    <string name="autohide_locations">Locations</string>
-    <string name="autohide_text_fields">Text Fields</string>
-    <string name="autohide_text_fields_description">Hide on keyboard open, restore on keyboard close</string>
-    <string name="autohide_lock_screen">Lock Screen</string>
-    <string name="autohide_lock_screen_description">Hide on device lock, restore on device unlock</string>
+    <string name="autohide_locations">Temporarily Hide</string>
+    <string name="autohide_text_fields">When the keyboard opens</string>
+    <string name="autohide_lock_screen">On the lock screen</string>
     <string name="autohide_applications">Applications</string>
     <string name="autohide_application_list_type">Application List Type</string>
-    <string name="autohide_allow_list_description">Auto-show for selected apps, auto-hide elsewhere</string>
-    <string name="autohide_deny_list_description">Auto-hide for selected apps, auto-show elsewhere</string>
     <string name="autohide_allow">Allow</string>
     <string name="autohide_deny">Deny</string>
-    <string name="autohide_show_in_apps">Auto-show in specific apps</string>
-    <string name="autohide_hide_in_apps">Auto-hide in specific apps</string>
+    <string name="cursor_behavior_default">Default Behavior</string>
+    <string name="cursor_behavior_exceptions">App Exceptions</string>
+    <string name="cursor_behavior_no_exceptions">All apps use the default</string>
+    <plurals name="cursor_behavior_exception_count">
+        <item quantity="one">%1$d app configured</item>
+        <item quantity="other">%1$d apps configured</item>
+    </plurals>
+    <string name="cursor_behavior_search">Search apps</string>
+    <string name="cursor_behavior_no_results">No matching apps</string>
+    <string name="cursor_behavior_use_default">Use default</string>
+    <string name="cursor_behavior_inherited">Default · %1$s</string>
+    <string name="cursor_behavior_manual">Manual</string>
+    <string name="cursor_behavior_manual_hint">Resume your last manual choice, including Off.</string>
+    <string name="cursor_behavior_hide">Hide on entry</string>
+    <string name="cursor_behavior_hide_hint">Hide either cursor when the app opens. You can still turn it on.</string>
+    <string name="cursor_behavior_standard">Show Standard</string>
+    <string name="cursor_behavior_grid">Show Grid</string>
+    <string name="cursor_behavior_show_hint">Show once when the app opens.</string>
+    <string name="cursor_behavior_suggested">Suggested</string>
+    <string name="cursor_behavior_shortcut">No activation key. Use a shortcut to turn it off.</string>
 </resources>

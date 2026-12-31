@@ -2,10 +2,13 @@ package com.austinauyeung.nyuma.c9.settings.ui.autohide
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.austinauyeung.nyuma.c9.R
-import com.austinauyeung.nyuma.c9.settings.domain.AppListType
-import com.austinauyeung.nyuma.c9.settings.ui.DropdownPreferenceItem
 import com.austinauyeung.nyuma.c9.settings.ui.PreferenceCategory
 import com.austinauyeung.nyuma.c9.settings.ui.SettingsPage
 import com.austinauyeung.nyuma.c9.settings.ui.SettingsState
@@ -19,12 +22,14 @@ fun AutoHideSettingsScreen(
     onNavigateToAutoHideAppsScreen: () -> Unit
 ) {
     val uiState = settingsState.uiState.collectAsState().value.settings
+    val rules = uiState.cursorRules
+    val count = rules.exceptions.size
+    var choosingDefault by rememberSaveable { mutableStateOf(false) }
 
     SettingsPage(R.string.settings_auto_hide_cursor_options, onNavigateBack) {
         PreferenceCategory(title = stringResource(R.string.autohide_locations)) {
             SwitchPreferenceItem(
                 title = stringResource(R.string.autohide_text_fields),
-                subtitle = stringResource(R.string.autohide_text_fields_description),
                 checked = uiState.hideOnKeyboardOpen,
                 onCheckedChange = { value ->
                     settingsState.updatePreference(value) { settings, v ->
@@ -34,7 +39,6 @@ fun AutoHideSettingsScreen(
             )
             SwitchPreferenceItem(
                 title = stringResource(R.string.autohide_lock_screen),
-                subtitle = stringResource(R.string.autohide_lock_screen_description),
                 checked = uiState.hideOnLockScreen,
                 onCheckedChange = { value ->
                     settingsState.updatePreference(value) { settings, v ->
@@ -44,37 +48,32 @@ fun AutoHideSettingsScreen(
             )
         }
         PreferenceCategory(title = stringResource(R.string.autohide_applications)) {
-            DropdownPreferenceItem(
-                title = stringResource(R.string.autohide_application_list_type),
-                subtitle =
-                    when (uiState.applicationListType) {
-                        AppListType.ALLOW_LIST -> stringResource(R.string.autohide_allow_list_description)
-                        AppListType.DENY_LIST -> stringResource(R.string.autohide_deny_list_description)
-                    },
-                selectedOption = uiState.applicationListType,
-                options =
-                    listOf(
-                        AppListType.ALLOW_LIST to stringResource(R.string.autohide_allow),
-                        AppListType.DENY_LIST to stringResource(R.string.autohide_deny)
-                    ),
-                onOptionSelected = { value ->
-                    settingsState.updatePreference(value) { settings, v ->
-                        settings.copy(applicationListType = v)
-                    }
-                },
-            )
-
             SimplePreferenceItem(
-                title = stringResource(R.string.settings_apps),
-                subtitle = stringResource(
-                    if (uiState.applicationListType == AppListType.ALLOW_LIST) {
-                        R.string.autohide_show_in_apps
-                    } else {
-                        R.string.autohide_hide_in_apps
-                    }
-                ),
-                onClick = onNavigateToAutoHideAppsScreen
+                title = stringResource(R.string.cursor_behavior_default),
+                subtitle = rules.defaultBehavior.label(),
+                onClick = { choosingDefault = true },
+            )
+            SimplePreferenceItem(
+                title = stringResource(R.string.cursor_behavior_exceptions),
+                subtitle = if (count == 0) stringResource(R.string.cursor_behavior_no_exceptions)
+                else pluralStringResource(R.plurals.cursor_behavior_exception_count, count, count),
+                onClick = onNavigateToAutoHideAppsScreen,
             )
         }
+    }
+
+    if (choosingDefault) {
+        CursorBehaviorDialog(
+            settings = uiState,
+            onDismiss = { choosingDefault = false },
+            onSelect = { behavior ->
+                if (behavior != null && behavior != rules.defaultBehavior) {
+                    settingsState.updatePreference(behavior) { settings, value ->
+                        settings.copy(cursorRules = settings.cursorRules.copy(defaultBehavior = value))
+                    }
+                }
+                choosingDefault = false
+            },
+        )
     }
 }

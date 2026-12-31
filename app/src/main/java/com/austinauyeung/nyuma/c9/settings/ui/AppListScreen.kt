@@ -109,23 +109,35 @@ fun AppItem(
     isSelected: Boolean,
     onSelectionChanged: (Boolean) -> Unit
 ) {
+    AppRow(app, onClick = { onSelectionChanged(!isSelected) }) {
+        Checkbox(checked = isSelected, onCheckedChange = onSelectionChanged)
+    }
+}
+
+@Composable
+internal fun AppRow(
+    app: AppInfo,
+    onClick: () -> Unit,
+    detail: String? = null,
+    trailing: @Composable () -> Unit = {},
+) {
     val context = LocalContext.current
     var appIcon by remember(app.packageName) { mutableStateOf<ImageBitmap?>(null) }
 
     LaunchedEffect(app.packageName) {
-        withContext(Dispatchers.IO) {
-            try {
-                val drawable = context.packageManager.getApplicationIcon(app.packageName)
-                val bitmap = drawable.toBitmap(48, 48)
-                appIcon = bitmap.asImageBitmap()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {}
+        appIcon = try {
+            withContext(Dispatchers.IO) {
+                context.packageManager.getApplicationIcon(app.packageName).toBitmap(48, 48).asImageBitmap()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
         }
     }
 
     Surface(
-        onClick = { onSelectionChanged(!isSelected) },
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -171,12 +183,12 @@ fun AppItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (detail != null) {
+                    Text(detail, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
             }
 
-            Checkbox(
-                checked = isSelected,
-                onCheckedChange = onSelectionChanged
-            )
+            trailing()
         }
     }
 }

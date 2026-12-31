@@ -8,7 +8,7 @@
     <string name="settings_common_gesture_options">Common Gesture Options</string>
     <string name="settings_developer_options">Developer Options</string>
     <string name="settings_standard_cursor">Standard Cursor</string>
-    <string name="settings_auto_hide_cursor_options">Auto-Hide Cursor Options</string>
+    <string name="settings_auto_hide_cursor_options">Cursor Behavior</string>
     <string name="settings_assign_scroll_buttons">Assign Scroll Buttons</string>
     <string name="settings_reset">Reset</string>
     <string name="settings_reset_scroll_buttons">Reset Scroll Buttons</string>

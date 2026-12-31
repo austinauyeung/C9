@@ -14,6 +14,7 @@ import com.austinauyeung.nyuma.c9.core.shizuku.ShizukuConnection
 import com.austinauyeung.nyuma.c9.core.shizuku.ShizukuStatus
 import com.austinauyeung.nyuma.c9.gesture.shizuku.ShizukuGestureStrategy
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
+import com.austinauyeung.nyuma.c9.settings.repository.SettingsCodec
 import com.austinauyeung.nyuma.c9.settings.repository.SettingsLoadState
 import com.austinauyeung.nyuma.c9.settings.repository.SettingsRepository
 import com.austinauyeung.nyuma.c9.settings.repository.SettingsRepositoryImpl
@@ -31,7 +32,10 @@ import kotlinx.coroutines.launch
  * Checks accessibility service and initializes Shizuku service on Android 11.
  */
 class C9 : Application() {
-    private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+    private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+        name = "settings",
+        produceMigrations = { listOf(SettingsCodec.CursorRulesMigration) },
+    )
     private val _settingsRepository: Lazy<SettingsRepository> =
         lazy {
             SettingsRepositoryImpl(applicationContext.dataStore)

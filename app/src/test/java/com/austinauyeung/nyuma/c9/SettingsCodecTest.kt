@@ -10,6 +10,8 @@ import com.austinauyeung.nyuma.c9.cursor.domain.ControlScheme
 import com.austinauyeung.nyuma.c9.cursor.domain.IconAlignment
 import com.austinauyeung.nyuma.c9.grid.domain.GridLineVisibility
 import com.austinauyeung.nyuma.c9.settings.domain.AppListType
+import com.austinauyeung.nyuma.c9.settings.domain.CursorBehavior
+import com.austinauyeung.nyuma.c9.settings.domain.CursorRules
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 import com.austinauyeung.nyuma.c9.settings.repository.SettingsCodec
 import com.austinauyeung.nyuma.c9.settings.ui.SettingsUiState
@@ -84,10 +86,16 @@ class SettingsCodecTest {
             edgeScrollAccelerationStart = 210L,
             edgeScrollAccelerationDuration = 440L,
             collectLogs = true,
-            autoHideApps = setOf("example.b", "example.a"),
+            cursorRules = CursorRules(
+                CursorBehavior.SHOW_STANDARD,
+                mapOf(
+                    "example.b" to CursorBehavior.SHOW_GRID,
+                    "example.a" to CursorBehavior.MANUAL,
+                    "example.c" to CursorBehavior.HIDE_ON_ENTRY,
+                ),
+            ),
             clickableApps = setOf("example.c"),
             showNotification = true,
-            applicationListType = AppListType.ALLOW_LIST,
             clickableListType = AppListType.ALLOW_LIST,
             ignoreNumpad = true,
             checkClickable = true,
@@ -103,7 +111,9 @@ class SettingsCodecTest {
         SettingsCodec.write(prefs, original)
 
         assertEquals(71, prefs.asMap().size)
-        assertEquals("example.b,example.a", prefs[stringPreferencesKey("auto_hide_apps")])
+        assertEquals("SHOW_STANDARD", prefs[stringPreferencesKey("default_cursor_behavior")])
+        assertFalse(prefs.contains(stringPreferencesKey("auto_hide_apps")))
+        assertFalse(prefs.contains(stringPreferencesKey("application_list_type")))
         assertEquals("SWAPPED", prefs[stringPreferencesKey("control_scheme")])
         assertEquals(original, SettingsCodec.decode(prefs))
     }
@@ -120,7 +130,7 @@ class SettingsCodecTest {
         val expected = OverlaySettings.DEFAULT.copy(
             gridLevels = 2,
             controlScheme = ControlScheme.TV,
-            autoHideApps = setOf("one", "two", " three"),
+            cursorRules = CursorRules(exceptions = setOf("one", "two", " three").associateWith { CursorBehavior.HIDE_ON_ENTRY }),
             cursorImagePath = "",
         )
         assertEquals(expected, SettingsCodec.decode(legacy))

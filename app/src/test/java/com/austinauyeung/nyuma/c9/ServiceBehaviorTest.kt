@@ -1,11 +1,12 @@
 package com.austinauyeung.nyuma.c9
 
 import androidx.compose.ui.geometry.Offset
-import com.austinauyeung.nyuma.c9.accessibility.AutoHidePolicy
+import com.austinauyeung.nyuma.c9.accessibility.CursorBehaviorPolicy
 import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
 import com.austinauyeung.nyuma.c9.core.logs.LogManager
 import com.austinauyeung.nyuma.c9.core.logs.Logger
-import com.austinauyeung.nyuma.c9.settings.domain.AppListType
+import com.austinauyeung.nyuma.c9.settings.domain.CursorBehavior
+import com.austinauyeung.nyuma.c9.settings.domain.CursorRules
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -18,23 +19,24 @@ import org.junit.Test
 class ServiceBehaviorTest {
     @Test
     fun disablingOneHideRuleDoesNotOverrideAnother() {
-        val both = AutoHidePolicy.from(OverlaySettings(hideOnKeyboardOpen = true, hideOnLockScreen = true))
+        val both = CursorBehaviorPolicy.from(OverlaySettings(hideOnKeyboardOpen = true, hideOnLockScreen = true))
         val keyboardOff = both.copy(keyboard = false)
-        assertTrue(both.shouldHide("app", imeVisible = true, locked = false))
-        assertTrue(keyboardOff.shouldHide("app", imeVisible = true, locked = true))
-        assertFalse(keyboardOff.shouldHide("app", imeVisible = true, locked = false))
-        assertFalse(keyboardOff.copy(lock = false).shouldHide("app", imeVisible = true, locked = true))
+        assertTrue(both.resolve("app", imeVisible = true, locked = false).hidden)
+        assertTrue(keyboardOff.resolve("app", imeVisible = true, locked = true).hidden)
+        assertFalse(keyboardOff.resolve("app", imeVisible = true, locked = false).hidden)
+        assertFalse(keyboardOff.copy(lock = false).resolve("app", imeVisible = true, locked = true).hidden)
     }
 
     @Test
     fun changingTheListAffectsTheCurrentAppWithoutAnAppSwitch() {
-        val denied = AutoHidePolicy.from(OverlaySettings(autoHideApps = setOf("app")))
-        assertTrue(denied.shouldHide("app", false, false))
-        assertFalse(denied.copy(apps = emptySet()).shouldHide("app", false, false))
-        val allowed = denied.copy(listType = AppListType.ALLOW_LIST)
-        assertFalse(allowed.shouldHide("app", false, false))
-        assertTrue(allowed.copy(apps = emptySet()).shouldHide("app", false, false))
-        assertFalse(allowed.shouldHide(null, false, false))
+        val deny = CursorRules().withException("app", CursorBehavior.HIDE_ON_ENTRY)
+        val allow = CursorRules(CursorBehavior.HIDE_ON_ENTRY).withException("app", CursorBehavior.MANUAL)
+        val policy = CursorBehaviorPolicy.from(OverlaySettings(cursorRules = deny))
+        assertTrue(policy.resolve("app", false, false).hidden)
+        assertFalse(policy.copy(rules = deny.withException("app", null)).resolve("app", false, false).hidden)
+        assertFalse(policy.copy(rules = allow).resolve("app", false, false).hidden)
+        assertTrue(policy.copy(rules = allow.withException("app", null)).resolve("app", false, false).hidden)
+        assertFalse(policy.copy(rules = allow).resolve(null, false, false).hidden)
     }
 
     @Test
