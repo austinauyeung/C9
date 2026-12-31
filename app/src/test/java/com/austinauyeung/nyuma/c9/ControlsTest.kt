@@ -109,6 +109,20 @@ class ControlsTest {
     }
 
     @Test
+    fun restoringAnEdgePositionKeepsTheLastTappablePixelWithoutResizing() {
+        val screen = ScreenDimensions(720, 1280, originY = 24)
+        val cursor = CursorStateManager(MutableStateFlow(OverlaySettings()), MutableStateFlow(screen))
+        for (point in listOf(Offset(720f, 640f), Offset(360f, 1280f), Offset(720f, 1280f), Offset.Zero)) {
+            cursor.setLastCursorPosition(point)
+            cursor.hideCursor()
+            cursor.toggleCursorVisibility()
+            val restored = checkNotNull(cursor.cursorState.value).position
+            assertEquals(screen.clampToPixel(point), restored)
+            assertEquals(screen.toScreen(point), screen.toScreen(restored))
+        }
+    }
+
+    @Test
     fun cursorRestoresOnceAndWrapsOnlyBeyondTheBoundary() {
         val cursor = CursorStateManager(
             MutableStateFlow(OverlaySettings(cursorEdgeBehavior = ScreenEdgeBehavior.WRAP_AROUND)),

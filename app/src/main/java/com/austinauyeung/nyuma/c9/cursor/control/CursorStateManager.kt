@@ -90,7 +90,10 @@ class CursorStateManager(
     }
 
     fun setLastCursorPosition(pos: Offset?) {
-        _lastCursorPosition = pos
+        // Movement can stop at width or height. Save the pixel a tap would hit
+        // before the display changes, so the right and bottom edges restore too.
+        val screen = dimensionsFlow.value
+        _lastCursorPosition = pos?.takeIf { screen.isWithinBounds(it.x, it.y) }?.let(screen::clampToPixel)
     }
 
     fun updateClickable(clickable: Boolean) {
