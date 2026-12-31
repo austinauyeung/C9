@@ -66,6 +66,42 @@ class InjectedTouchTest {
     }
 
     @Test
+    fun shortFlickReachesTheTargetBeforeLiftWithoutAddingAPause() {
+        val lastSample = Offset(10f, 35f)
+        val end = Offset(10f, 38f)
+        val events = mutableListOf<Pair<Int, Long>>()
+        val flick = InjectedTouch { action, time, first, second ->
+            events += action to time
+            sent += Event(action, first, second)
+            true
+        }
+        assertTrue(flick.down(0, a))
+        assertTrue(flick.move(83, lastSample))
+        assertTrue(flick.up(100, end))
+        assertEquals(
+            listOf(MotionEvent.ACTION_MOVE to 100L, MotionEvent.ACTION_UP to 100L),
+            events.takeLast(2),
+        )
+        assertEquals(listOf(end, end), sent.takeLast(2).map { it.first })
+    }
+
+    @Test
+    fun rejectedFinalMoveCancelsAtLastAcceptedPointWithoutSendingUp() {
+        assertTrue(touch.down(0, a))
+        reject = MotionEvent.ACTION_MOVE
+        assertFalse(touch.up(100, b))
+        touch.cancel(101)
+        assertEquals(
+            listOf(
+                Event(MotionEvent.ACTION_DOWN, a, null),
+                Event(MotionEvent.ACTION_MOVE, b, null),
+                Event(MotionEvent.ACTION_CANCEL, a, null),
+            ),
+            sent,
+        )
+    }
+
+    @Test
     fun successfulReleaseAndRepeatedCleanupSendOnlyOneUp() {
         assertTrue(touch.down(0, a))
         assertTrue(touch.up(20, a))

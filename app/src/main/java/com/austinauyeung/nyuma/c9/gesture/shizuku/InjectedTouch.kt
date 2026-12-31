@@ -47,7 +47,11 @@ internal class InjectedTouch(
 
     @Synchronized
     fun up(time: Long, point: Offset): Boolean {
-        if (first == null || second != null || !send(MotionEvent.ACTION_UP, time, point, null)) return false
+        if (first == null || second != null) return false
+        // A short flick may cross touch slop only at its endpoint. Let the app see that
+        // movement before the lift, without pausing or repeating a stationary sample.
+        if (first != point && !move(time, point)) return false
+        if (!send(MotionEvent.ACTION_UP, time, point, null)) return false
         first = null
         closed = true
         return true
