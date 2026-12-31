@@ -88,6 +88,27 @@ class ControlsTest {
     }
 
     @Test
+    fun restoringAfterRotationCentersOnlyPositionsThatNoLongerFit() {
+        val portrait = ScreenDimensions(720, 1280)
+        val landscape = ScreenDimensions(1280, 720)
+        val screen = MutableStateFlow(portrait)
+        val cursor = CursorStateManager(MutableStateFlow(OverlaySettings()), screen)
+
+        fun restore(point: Offset, next: ScreenDimensions): Offset? {
+            cursor.setLastCursorPosition(point)
+            cursor.hideCursor()
+            screen.value = next
+            cursor.toggleCursorVisibility()
+            return cursor.cursorState.value?.position
+        }
+
+        assertEquals(Offset(640f, 360f), restore(Offset(360f, 882f), landscape))
+        assertEquals(Offset(360f, 640f), restore(Offset(900f, 360f), portrait))
+        assertEquals(Offset(240f, 300f), restore(Offset(240f, 300f), landscape))
+        assertEquals(Offset(360f, 640f), restore(Offset(720f, 120f), portrait))
+    }
+
+    @Test
     fun cursorRestoresOnceAndWrapsOnlyBeyondTheBoundary() {
         val cursor = CursorStateManager(
             MutableStateFlow(OverlaySettings(cursorEdgeBehavior = ScreenEdgeBehavior.WRAP_AROUND)),

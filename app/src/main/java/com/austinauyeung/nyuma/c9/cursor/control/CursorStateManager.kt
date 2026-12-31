@@ -63,8 +63,10 @@ class CursorStateManager(
         val dimensions = dimensionsFlow.value
         val (centerX, centerY) = dimensions.center()
 
-        // If manually activated in text field, still restore at last position
-        val position = _lastCursorPosition ?: Offset(centerX, centerY)
+        // The display can rotate or resize while the standard cursor is hidden.
+        val position = _lastCursorPosition?.takeIf {
+            it.x >= 0f && it.x < dimensions.width && it.y >= 0f && it.y < dimensions.height
+        } ?: Offset(centerX, centerY)
         _lastCursorPosition = null
 
         val newCursor = CursorState(
