@@ -67,6 +67,7 @@ class CoreManager(
             gestureManager = GestureManager(
                 DefaultGestureStrategy(service), shizuku, settingsFlow, dimensions, mainScope,
                 touchSlopPx = ViewConfiguration.get(service).scaledTouchSlop,
+                onBackendChanged = { backend -> Logger.d { "Gesture backend: $backend" } },
             )
             gridStateManager = GridStateManager(gestureManager, settingsFlow, dimensions) {
                 modeCoordinator.deactivate(OverlayMode.GRID, fromAutoHide = false)

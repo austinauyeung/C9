@@ -100,11 +100,51 @@ class GestureDispatchTest {
         assertEquals(listOf("DOWN", "MOVE", "UP"), fixture.standard.events)
         assertEquals(listOf(Offset(20f, 40f), Offset(35f, 55f), Offset(35f, 55f)), fixture.standard.points)
         assertTrue(fixture.shizuku.events.isEmpty())
+        assertEquals(listOf("Android accessibility (Shizuku disabled)"), fixture.backendChanges)
         assertTrue(manager.startTap(1f, 2f))
+        assertEquals("Shizuku", fixture.backendChanges.last())
         manager.cancelActiveGestures()
         manager.cleanup()
         assertEquals(listOf("DOWN", "CANCEL"), fixture.shizuku.events)
         assertFalse(manager.startTap(1f, 2f))
+    }
+
+    @Test
+    fun backendChangesIgnoreProbesBlockedGesturesAndRepeatedDispatches() = runBlocking {
+        val fixture = Fixture(this)
+        val manager = fixture.manager
+        fixture.settings.value = fixture.settings.value.copy(enableShizukuIntegration = true)
+        assertTrue(manager.supportsMotion())
+        assertTrue(fixture.backendChanges.isEmpty())
+
+        assertTrue(manager.performScroll(ScrollDirection.DOWN))
+        fixture.shizuku.pending.single().complete(true)
+        assertTrue(manager.performZoom(true, 50f, 50f, Orientation.PORTRAIT))
+        fixture.shizuku.available = false
+        assertFalse(manager.startTap(1f, 2f))
+        assertFalse(manager.performScroll(ScrollDirection.UP))
+        assertEquals(listOf("Shizuku"), fixture.backendChanges)
+        fixture.shizuku.pending.last().complete(true)
+
+        assertTrue(manager.startTap(1f, 2f))
+        assertTrue(manager.endTap(1f, 2f))
+        fixture.shizuku.available = true
+        assertTrue(manager.performScroll(ScrollDirection.UP))
+        fixture.shizuku.pending.last().complete(true)
+        fixture.settings.value = fixture.settings.value.copy(overrideAndroid7 = true)
+        assertFalse(manager.performScroll(ScrollDirection.DOWN))
+        assertEquals(3, fixture.backendChanges.size)
+        assertTrue(manager.startTap(1f, 2f))
+        assertTrue(manager.endTap(1f, 2f))
+        assertEquals(
+            listOf(
+                "Shizuku",
+                "Android accessibility (Shizuku unavailable)",
+                "Shizuku",
+                "Android accessibility (Android 7 override)",
+            ),
+            fixture.backendChanges,
+        )
     }
 
     @Test
@@ -169,14 +209,17 @@ class GestureDispatchTest {
     private class Fixture(scope: CoroutineScope) {
         val standard = Backend()
         val shizuku = Backend()
+        val backendChanges = mutableListOf<String>()
         val settings = MutableStateFlow(OverlaySettings(enableShizukuIntegration = false))
         val manager = GestureManager(
             standard, shizuku, settings, MutableStateFlow(ScreenDimensions(120, 240, 10, 20)),
             scope, Dispatchers.Unconfined,
+            onBackendChanged = { backendChanges.add(it) },
         )
     }
 
     private class Backend : GestureStrategy {
+        override var available = true
         override var supportsMotion = true
         var allowDown = true
         var stall = false

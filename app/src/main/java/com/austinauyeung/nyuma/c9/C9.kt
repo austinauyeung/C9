@@ -74,6 +74,12 @@ class C9 : Application() {
                     val next = state.settings
                     confirmed.value = next
                     if (!next.collectLogs) LogManager.clear()
+                    if (previous.enableShizukuIntegration != next.enableShizukuIntegration) {
+                        Logger.d(
+                            if (next.enableShizukuIntegration) "Shizuku integration enabled"
+                            else "Shizuku integration disabled"
+                        )
+                    }
                     if (next.enableShizukuIntegration) {
                         if (shizukuObserverJob?.isActive != true) initializeShizuku()
                     } else if (previous.enableShizukuIntegration || shizukuObserverJob != null) {

@@ -38,6 +38,7 @@ class GestureManager(
     private val serviceScope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val touchSlopPx: Int = 0,
+    private val onBackendChanged: (String) -> Unit = {},
 ) {
     private val _pendingSwipe = MutableStateFlow<PendingSwipe?>(null)
     internal val pendingSwipe = _pendingSwipe.asStateFlow()
@@ -49,6 +50,7 @@ class GestureManager(
     private val pending = mutableSetOf<Job>()
     private var closed = false
     private var held: HeldTap? = null
+    private var lastReportedBackend: GestureStrategy? = null
     private var currentTapVisual = ""
     private val dragEpsilon = 0.1f.pow(4)
     @Volatile private var shouldShowGestures = false
@@ -64,6 +66,20 @@ class GestureManager(
         } else {
             defaultStrategy
         }
+
+    // Called under lock for new gestures only. Capability checks and held pointers don't switch backends.
+    private fun reportBackend(strategy: GestureStrategy, settings: OverlaySettings) {
+        if (strategy === lastReportedBackend) return
+        lastReportedBackend = strategy
+        onBackendChanged(
+            when {
+                strategy === shizukuStrategy -> "Shizuku"
+                settings.overrideAndroid7 -> "Android accessibility (Android 7 override)"
+                settings.enableShizukuIntegration -> "Android accessibility (Shizuku unavailable)"
+                else -> "Android accessibility (Shizuku disabled)"
+            }
+        )
+    }
 
     fun getGestureReady(): Boolean = isReady.value
 
@@ -184,6 +200,7 @@ class GestureManager(
         val accepted = CompletableDeferred<Boolean>()
         val job = synchronized(lock) {
             if (closed || (!settings.allowOverlappingGestures && (pending.isNotEmpty() || held != null))) return false
+            reportBackend(strategy, settings)
             if (shouldShowGestures) visualize()
             operation(gesture.timeoutMs, { accepted.complete(it) }) {
                 strategy.performGesture(gesture) { accepted.complete(true) }
@@ -202,7 +219,10 @@ class GestureManager(
     suspend fun startTap(x: Float, y: Float): Boolean {
         val tap = synchronized(lock) {
             if (closed || held != null || pending.isNotEmpty()) return false
-            HeldTap(backend(settingsFlow.value).createTap()).also {
+            val settings = settingsFlow.value
+            val strategy = backend(settings)
+            reportBackend(strategy, settings)
+            HeldTap(strategy.createTap()).also {
                 held = it
                 if (shouldShowGestures) visualizeTap(x, y)
             }
