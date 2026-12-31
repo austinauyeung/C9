@@ -89,6 +89,26 @@ class CursorBehaviorTest {
     }
 
     @Test
+    fun keyboardAndLockTakePriorityOverEveryAppRuleEvenWhenNoCursorWasOn() {
+        val policy = CursorBehaviorPolicy(keyboard = true, lock = true, rules)
+        for (app in listOf(null, "notes", "maps", "browser", "camera")) {
+            val session = CursorSession()
+            var mode = OFF
+            for ((ime, locked) in listOf(true to false, true to true, false to true, false to false)) {
+                val conditions = policy.resolve(app, ime, locked)
+                assertEquals(ime || locked, conditions.systemHasPriority)
+                mode = session.update(conditions, mode)
+                val expected = when (rules[app]) {
+                    SHOW_GRID -> if (ime || locked) AUTOHIDDEN else GRID
+                    SHOW_STANDARD -> if (ime || locked) AUTOHIDDEN else CURSOR
+                    else -> OFF
+                }
+                assertEquals(expected, mode)
+            }
+        }
+    }
+
+    @Test
     fun changingAppsWhileSuppressedResolvesTheDestinationWithoutLosingManualMode() {
         active = CURSOR
         visit("notes", AUTOHIDDEN, keyboard = true)

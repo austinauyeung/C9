@@ -106,6 +106,14 @@ internal class ButtonRouting {
     private val held = mutableMapOf<PhysicalButton, Press>()
     private val awaitingRelease = mutableSetOf<PhysicalButton>()
 
+    var inputBlocked = false
+        set(value) {
+            if (value && !field) interrupt()
+            field = value
+        }
+
+    fun isHeld(key: PhysicalButton): Boolean = key in held
+
     fun isInterrupted(key: PhysicalButton, downTime: Long, down: Boolean, repeat: Boolean, canceled: Boolean): Boolean {
         val press = held[key] ?: return false
         // A new physical press can also signal that a previous UP was lost.
@@ -139,6 +147,8 @@ internal class ButtonRouting {
         held[key]?.let { return it.consumed }
         if (repeat) return key in awaitingRelease
         awaitingRelease.remove(key)
+        // Keep pairing releases above, but don't claim any new keys while Android has priority.
+        if (inputBlocked) return false
         val action = resolve() ?: return false
         val consumed = !passthrough &&
             (action !is ButtonAction.Activate || action.mode == mode || action.duration == 0L)

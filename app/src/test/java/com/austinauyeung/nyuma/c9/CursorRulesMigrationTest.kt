@@ -109,10 +109,13 @@ class CursorRulesMigrationTest {
                 var current = initial
                 for (app in listOf(null, "listed", "other", "third", "listed")) {
                     for ((ime, locked) in listOf(false to false, true to false, true to true, false to true, false to false)) {
-                        val hidden = (keyboard && ime) || (lock && locked) ||
+                        val conditions = policy.resolve(app, ime, locked)
+                        val systemHasPriority = (keyboard && ime) || (lock && locked)
+                        assertEquals(systemHasPriority, conditions.systemHasPriority)
+                        val hidden = systemHasPriority ||
                             (app != null && ((app == "listed") == (list == AppListType.DENY_LIST)))
                         val expected = if (hidden && initial != OverlayMode.OFF) OverlayMode.AUTOHIDDEN else initial
-                        current = session.update(policy.resolve(app, ime, locked), current)
+                        current = session.update(conditions, current)
                         assertEquals("$list, $app, $initial, keyboard=$ime, lock=$locked", expected, current)
                     }
                 }
@@ -129,5 +132,35 @@ class CursorRulesMigrationTest {
         assertEquals(OverlayMode.AUTOHIDDEN, session.update(hidden, OverlayMode.CURSOR))
         assertEquals(OverlayMode.GRID, session.update(hidden, OverlayMode.GRID))
         assertEquals(OverlayMode.GRID, session.update(policy.resolve("other", false, false), OverlayMode.GRID))
+    }
+
+    @Test
+    fun aNewHideReasonStillHidesAManuallyEnabledCursorInALegacyHiddenApp() = runBlocking {
+        for (list in AppListType.entries) {
+            val migrated = migration.migrate(mutablePreferencesOf(
+                type to list.name,
+                apps to "listed",
+                booleanPreferencesKey("hide_on_keyboard_open") to true,
+                booleanPreferencesKey("hide_on_lock_screen") to true,
+            ))
+            val policy = CursorBehaviorPolicy.from(SettingsCodec.decode(migrated))
+            val hidden = if (list == AppListType.DENY_LIST) "listed" else "other"
+            val visible = if (list == AppListType.DENY_LIST) "other" else "listed"
+
+            for (keyboard in listOf(true, false)) {
+                val session = CursorSession()
+                val entry = policy.resolve(hidden, imeVisible = false, locked = false)
+                assertEquals(OverlayMode.OFF, session.update(entry, OverlayMode.OFF))
+                // A manual activation survives duplicate window events in the same app.
+                assertEquals(OverlayMode.GRID, session.update(entry, OverlayMode.GRID))
+
+                val interrupted = policy.resolve(hidden, imeVisible = keyboard, locked = !keyboard)
+                val active = session.update(interrupted, OverlayMode.GRID)
+                assertEquals(OverlayMode.AUTOHIDDEN, active)
+                // Closing the keyboard or unlocking does not cancel the app's hide rule.
+                assertEquals(OverlayMode.AUTOHIDDEN, session.update(entry, active))
+                assertEquals(OverlayMode.GRID, session.update(policy.resolve(visible, false, false), active))
+            }
+        }
     }
 }

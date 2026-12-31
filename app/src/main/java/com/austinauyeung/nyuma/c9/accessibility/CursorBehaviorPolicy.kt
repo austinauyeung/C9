@@ -14,12 +14,15 @@ internal data class CursorBehaviorPolicy(
 
     fun resolve(app: String?, imeVisible: Boolean, locked: Boolean): CursorConditions {
         val behavior = rules[app]
-        // Hide-only configurations (including both old list types) used one combined hide
-        // condition. A cursor explicitly enabled in a hidden app was still the manual choice.
-        if (!usesAutoShow && behavior == CursorBehavior.HIDE_ON_ENTRY) {
-            return CursorConditions(app, CursorBehavior.MANUAL, hidden = true)
-        }
-        return CursorConditions(app, behavior, hidden = (keyboard && imeVisible) || (lock && locked))
+        // Legacy hide-only rules preserve the manual cursor. Keep them separate from
+        // system input priority so a keyboard or lock can still interrupt a manual override.
+        val hideForApp = !usesAutoShow && behavior == CursorBehavior.HIDE_ON_ENTRY
+        return CursorConditions(
+            app = app,
+            behavior = if (hideForApp) CursorBehavior.MANUAL else behavior,
+            hideForApp = hideForApp,
+            systemHasPriority = (keyboard && imeVisible) || (lock && locked),
+        )
     }
 
     companion object {
@@ -29,7 +32,14 @@ internal data class CursorBehaviorPolicy(
     }
 }
 
-internal data class CursorConditions(val app: String?, val behavior: CursorBehavior, val hidden: Boolean)
+internal data class CursorConditions(
+    val app: String?,
+    val behavior: CursorBehavior,
+    private val hideForApp: Boolean,
+    val systemHasPriority: Boolean,
+) {
+    val hidden: Boolean get() = hideForApp || systemHasPriority
+}
 
 /** One service connection. Manual choices and temporary hides live only in memory. */
 internal class CursorSession {

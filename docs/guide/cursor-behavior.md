@@ -52,7 +52,11 @@ These switches apply to both cursors, including manually activated cursors.
 | When the keyboard opens | Hide the cursor while the on-screen keyboard is visible. |
 | On the lock screen | Hide the cursor while the device is locked. |
 
-If both conditions apply, the cursor stays hidden until both clear. If you switch apps in the meantime, C9 uses the destination app's rule. Closing the keyboard alone won't bring back a cursor you turned off during that visit.
+During either temporary hide, Android handles new key presses, including C9's activation keys. C9 ignores cursor shortcuts. This also applies if both cursors were already off.
+
+If both switches are on and you unlock the phone with the keyboard still open, the cursor stays hidden until you close the keyboard.
+
+If you switch apps in the meantime, C9 uses the destination app's rule. Closing the keyboard alone won't bring back a cursor you turned off during that visit.
 
 When C9 temporarily hides the standard cursor, it remembers the pointer position. A restored grid starts at the full grid.
 

@@ -80,6 +80,33 @@ class InputRoutingTest {
     }
 
     @Test
+    fun blockedInputPassesNewKeysThroughAndFinishesOnlyPreviouslyConsumedPresses() {
+        settings = settings.copy(activationDuration = 0L)
+        val tap = KeyEvent.KEYCODE_5
+        assertTrue(button(tap, true))
+        router.inputBlocked = true
+        mode = OverlayMode.AUTOHIDDEN
+        assertTrue(button(tap, true, repeat = true))
+        assertTrue(button(tap, false))
+        for (key in listOf(tap, settings.gridActivationKey, settings.cursorActivationKey)) {
+            assertFalse(button(key, true))
+            assertFalse(button(key, true, repeat = true))
+            assertFalse(button(key, false))
+        }
+        assertEquals(listOf(ButtonAction.Tap to true), commands)
+
+        // A hold begun while typing cannot become an activation when the keyboard closes.
+        val activation = settings.cursorActivationKey
+        assertFalse(button(activation, true))
+        router.inputBlocked = false
+        assertFalse(button(activation, true, repeat = true))
+        assertFalse(button(activation, false))
+        assertEquals(1, commands.size)
+        assertTrue(button(activation, true))
+        assertEquals(ButtonAction.Activate(OverlayMode.CURSOR, 0L) to true, commands.last())
+    }
+
+    @Test
     fun canceledReleaseOrReplacementDownInterruptsOnlyAnOwnedPress() {
         val key = PhysicalButton(1, KeyEvent.KEYCODE_2)
         mode = OverlayMode.GRID

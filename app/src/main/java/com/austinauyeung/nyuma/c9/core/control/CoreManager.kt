@@ -37,6 +37,7 @@ class CoreManager(
     private val settingsFlow: StateFlow<OverlaySettings>,
     private val orientationHandler: OrientationHandler,
     private val mainScope: CoroutineScope,
+    private val refreshInputPriority: () -> Unit,
     private val applyTouch: suspend (Boolean) -> Boolean,
 ) {
     private lateinit var gestureManager: GestureManager
@@ -113,7 +114,7 @@ class CoreManager(
     }
 
     fun activateGridMode(keymapToggle: Boolean = false): Boolean {
-        if (closed || (gridStateManager.isGridVisible() && !keymapToggle)) return false
+        if (closed || buttons.inputBlocked || (gridStateManager.isGridVisible() && !keymapToggle)) return false
         if (!modeCoordinator.requestActivation(OverlayMode.GRID)) return false
         if (gridStateManager.isGridVisible()) interruptInput()
         gridStateManager.toggleGridVisibility()
@@ -121,7 +122,7 @@ class CoreManager(
     }
 
     fun activateCursorMode(keymapToggle: Boolean = false): Boolean {
-        if (closed || (cursorStateManager.isCursorVisible() && !keymapToggle)) return false
+        if (closed || buttons.inputBlocked || (cursorStateManager.isCursorVisible() && !keymapToggle)) return false
         if (!modeCoordinator.requestActivation(OverlayMode.CURSOR)) return false
         if (cursorStateManager.isCursorVisible()) interruptInput()
         cursorStateManager.toggleCursorVisibility()
@@ -143,11 +144,13 @@ class CoreManager(
         if (!down && event.action != KeyEvent.ACTION_UP) return false
 
         try {
-            Logger.d { "Key event: $event" }
             val key = PhysicalButton(event.deviceId, event.keyCode)
+            val repeating = event.repeatCount > 0
+            // A release can commit a pending swipe, tap or grid selection.
+            if ((down && !repeating) || (!down && buttons.isHeld(key))) refreshInputPriority()
+            if (!buttons.inputBlocked) Logger.d { "Key event: $event" }
             // Android uptime excludes queue and overlay latency from a completed hold.
             val timeMs = if (down) event.downTime else event.eventTime
-            val repeating = event.repeatCount > 0
             if (buttons.isInterrupted(key, event.downTime, down, repeating, event.isCanceled)) interruptInput()
             val mode = modeCoordinator.activeMode.value
             val settings = settingsFlow.value
@@ -180,6 +183,7 @@ class CoreManager(
             activationMode = action.mode
             activation = mainScope.launch {
                 delay(action.duration)
+                if (action.duration > 0) refreshInputPriority()
                 when (action.mode) {
                     OverlayMode.GRID -> activateGridMode(keymapToggle = true)
                     OverlayMode.CURSOR -> activateCursorMode(keymapToggle = true)
@@ -226,9 +230,13 @@ class CoreManager(
     }
 
     /** Apply an entry/restore action without toggling an already active cursor. */
-    internal fun applyCursorMode(target: OverlayMode) {
+    internal fun applyCursorMode(target: OverlayMode, blockInput: Boolean) {
+        if (closed) return
         val active = modeCoordinator.activeMode.value
-        if (closed || active == target) return
+        // A delayed activation can be armed even when there is no visible overlay to hide.
+        buttons.inputBlocked = blockInput
+        if (blockInput) cancelActivation()
+        if (active == target) return
 
         if (target == OverlayMode.OFF) {
             cursorStateManager.setLastCursorPosition(null)

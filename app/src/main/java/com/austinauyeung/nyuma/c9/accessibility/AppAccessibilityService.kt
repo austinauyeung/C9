@@ -63,7 +63,10 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
         val settings = C9.getInstance().getSettingsFlow()
         val orientation = OrientationHandler(this@AppAccessibilityService, settings)
         lateinit var overlay: OverlayManager
-        val core = CoreManager(this@AppAccessibilityService, settings, orientation, scope) { held ->
+        val core = CoreManager(
+            this@AppAccessibilityService, settings, orientation, scope,
+            refreshInputPriority = { refreshConditions(inputCheck = true) },
+        ) { held ->
             ::overlay.isInitialized && overlay.applyTouch(held)
         }
         var receiverRegistered = false
@@ -75,10 +78,7 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
 
         fun start() {
             val filter = IntentFilter().apply {
-                addAction(ACTION_ACTIVATE_GRID)
-                addAction(ACTION_RESET_GRID)
-                addAction(ACTION_ACTIVATE_CURSOR)
-                addAction(ACTION_TOGGLE_CURSOR)
+                cursorCommands.forEach { addAction(it) }
                 if (Build.VERSION.SDK_INT >= 28) {
                     addAction(android.app.NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
                     addAction(android.app.NotificationManager.ACTION_NOTIFICATION_CHANNEL_BLOCK_STATE_CHANGED)
@@ -141,6 +141,10 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
                     C9.getInstance().settingsState.first { it !is SettingsLoadState.Loading }
                     if (!active.ready) return@launch
                 }
+                if (action in cursorCommands) {
+                    active.refreshConditions(inputCheck = true)
+                    if (active.conditions?.systemHasPriority == true) return@launch
+                }
                 when (action) {
                     ACTION_ACTIVATE_GRID -> active.core.activateGridMode(true)
                     ACTION_RESET_GRID -> active.core.resetGrid()
@@ -163,6 +167,10 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
         const val ACTION_RESET_GRID = "com.austinauyeung.nyuma.c9.ACTION_RESET_GRID"
         const val ACTION_ACTIVATE_CURSOR = "com.austinauyeung.nyuma.c9.ACTION_ACTIVATE_CURSOR"
         const val ACTION_TOGGLE_CURSOR = "com.austinauyeung.nyuma.c9.ACTION_TOGGLE_CURSOR"
+
+        private val cursorCommands = setOf(
+            ACTION_ACTIVATE_GRID, ACTION_RESET_GRID, ACTION_ACTIVATE_CURSOR, ACTION_TOGGLE_CURSOR,
+        )
 
         fun activateGridCursor(context: Context) = context.sendCursorCommand(ACTION_ACTIVATE_GRID)
         fun resetGrid(context: Context) = context.sendCursorCommand(ACTION_RESET_GRID)
@@ -246,25 +254,40 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
         return runCatching { (windowHeightMethod?.invoke(imm) as? Int ?: 0) > 0 }.getOrDefault(false)
     }
 
-    private fun Connection.refreshConditions() {
+    private fun Connection.refreshConditions(inputCheck: Boolean = false) {
         try {
-            val currentApp = applicationWindow()?.root?.packageName?.toString() ?: conditions?.app
-            val next = policy.resolve(
-                currentApp,
-                imeVisible = policy.keyboard && keyboardVisible(),
-                locked = policy.lock && keyguardManager.isKeyguardLocked,
-            )
+            // Input can arrive before Android reports a window change.
+            val locked = policy.lock && keyguardManager.isKeyguardLocked
+            val typing = policy.keyboard && !locked && keyboardVisible()
+            val wasBlocked = conditions?.systemHasPriority == true
+            if (inputCheck && (locked || typing) == wasBlocked) return
+            // Don't wait for a foreground app's accessibility tree to start passing keys through.
+            val currentApp = if (locked || (inputCheck && typing)) {
+                conditions?.app
+            } else {
+                applicationWindow()?.root?.packageName?.toString() ?: conditions?.app
+            }
+            val next = policy.resolve(currentApp, imeVisible = typing, locked = locked)
             if (next == conditions) return
             conditions = next
             behaviorJob?.cancel()
-            behaviorJob = scope.launch {
-                delay(100L)
-                val target = cursorSession.update(next, core.modeCoordinator.activeMode.value)
-                core.applyCursorMode(target)
+            // A shortcut or key handler needs the new priority before it continues.
+            if (next.systemHasPriority || wasBlocked) {
+                applyConditions(next)
+            } else {
+                behaviorJob = scope.launch {
+                    delay(100L)
+                    applyConditions(next)
+                }
             }
         } catch (error: Exception) {
             Logger.e("Could not refresh cursor behavior", error)
         }
+    }
+
+    private fun Connection.applyConditions(next: CursorConditions) {
+        val target = cursorSession.update(next, core.modeCoordinator.activeMode.value)
+        core.applyCursorMode(target, next.systemHasPriority)
     }
 
     fun showClickableInCurrentApp(): Boolean {
