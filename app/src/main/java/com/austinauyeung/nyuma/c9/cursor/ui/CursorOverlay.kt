@@ -129,13 +129,15 @@ private fun CustomCursorIcon(
     val context = LocalContext.current
     val density = LocalDensity.current
     val model = remember(context, path) { ImageRequest.Builder(context).data(path).build() }
-    val inset = if (alignment == IconAlignment.CENTER) size / 2 else 0f
+    // Custom image sizes were in dp in v3.0.4. Only the anchor and offset use pixels.
+    val iconSize = size.dp
+    val inset = if (alignment == IconAlignment.CENTER) with(density) { iconSize.toPx() / 2f } else 0f
     AsyncImage(
         model = model,
         contentDescription = contentDescription,
         contentScale = ContentScale.Fit,
         modifier = Modifier
-            .size(with(density) { size.toDp() })
+            .size(iconSize)
             .absoluteOffset {
                 IntOffset((position.x - inset).roundToInt(), (position.y - inset).roundToInt())
             }
