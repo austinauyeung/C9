@@ -29,6 +29,7 @@ import com.austinauyeung.nyuma.c9.core.domain.ScreenEdgeBehavior
 import com.austinauyeung.nyuma.c9.core.domain.ScrollHoldMode
 import com.austinauyeung.nyuma.c9.settings.domain.ScrollTuning
 import com.austinauyeung.nyuma.c9.settings.domain.editScrollTuning
+import com.austinauyeung.nyuma.c9.settings.domain.minimumQuickSwipePixels
 import com.austinauyeung.nyuma.c9.settings.domain.scrollTuning
 import com.austinauyeung.nyuma.c9.settings.ui.DropdownPreferenceItem
 import com.austinauyeung.nyuma.c9.settings.ui.PreferenceCategory
@@ -99,7 +100,7 @@ fun ScrollSettingsScreen(
                     presets = quickSwipePercents,
                     valueText = stringResource(
                         R.string.scroll_quick_distance_value, settings.quickSwipePercent,
-                        GestureConstants.minimumSwipePixels(touchSlop),
+                        settings.minimumQuickSwipePixels(touchSlop),
                     ),
                 ) { percent ->
                     settingsState.updatePreference(percent) { current, value ->

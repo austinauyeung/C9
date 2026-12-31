@@ -1,12 +1,12 @@
 package com.austinauyeung.nyuma.c9.gesture.api
 
 import androidx.compose.ui.geometry.Offset
-import com.austinauyeung.nyuma.c9.core.constants.GestureConstants
 import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
 import com.austinauyeung.nyuma.c9.core.domain.ScrollDirection
 import com.austinauyeung.nyuma.c9.core.domain.ScrollHoldMode
 import com.austinauyeung.nyuma.c9.core.util.scrollFactor
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
+import com.austinauyeung.nyuma.c9.settings.domain.minimumQuickSwipePixels
 import com.austinauyeung.nyuma.c9.settings.domain.scrollTuning
 
 /** Geometry and timing are fixed on key-down. Preview and dispatch use the same endpoints. */
@@ -27,7 +27,7 @@ internal class PendingSwipe(
     private val distance = travel.getDistance()
     // Below touch slop a scrollable view can click the item under the cursor.
     // Leave enough room for a quick swipe and at least one more pixel of travel.
-    private val minimum = GestureConstants.minimumSwipePixels(touchSlopPx).toFloat()
+    private val minimum = settings.minimumQuickSwipePixels(touchSlopPx).toFloat()
     val hasRoom = distance >= minimum + 1f
     val unit = if (hasRoom) travel / distance else Offset.Zero
     private val requested = dimensions.percentOfDimension(travel.y != 0f, settings.quickSwipePercent / 100f)

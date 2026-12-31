@@ -19,6 +19,7 @@ import com.austinauyeung.nyuma.c9.gesture.api.MotionGesture
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 import com.austinauyeung.nyuma.c9.settings.domain.ScrollTuning
 import com.austinauyeung.nyuma.c9.settings.domain.editScrollTuning
+import com.austinauyeung.nyuma.c9.settings.domain.minimumQuickSwipePixels
 import com.austinauyeung.nyuma.c9.settings.domain.scrollTuning
 import com.austinauyeung.nyuma.c9.settings.repository.SettingsCodec
 import com.austinauyeung.nyuma.c9.settings.ui.gesture.accelerationDurations
@@ -449,6 +450,32 @@ class PhysicalScrollTest {
         assertEquals(1f, preview.progressAt(1010L), 0f)
         f.repeater.release(down, 100L)
         assertEquals(Offset(250f, 790f), f.swipes.single().first.end)
+    }
+
+    @Test
+    fun shortShizukuSwipesLeaveMovementAfterTouchSlop() = runBlocking {
+        val settings = OverlaySettings(
+            scrollHoldMode = ScrollHoldMode.SWIPE_ON_RELEASE, enableShizukuIntegration = true,
+            swipeDuration = 100L, quickSwipePercent = 1,
+        )
+        assertEquals(20, settings.minimumQuickSwipePixels(12))
+        assertEquals(14, settings.copy(enableShizukuIntegration = false).minimumQuickSwipePixels(12))
+        for (duration in listOf(200L, 300L, 400L, 500L)) {
+            assertEquals(14, settings.copy(swipeDuration = duration).minimumQuickSwipePixels(12))
+        }
+        for (slop in listOf(8, 12, 16, 24)) {
+            val f = Fixture(this, settings, touchSlop = slop)
+            val length = settings.minimumQuickSwipePixels(slop)
+            val steps = GestureConstants.calculateSteps(settings.swipeDuration)
+            assertTrue(length * (steps - 2) / steps > slop)
+            f.repeater.scroll(down, 0L, true) { point }
+            val preview = checkNotNull(f.manager.pendingSwipe.value)
+            assertEquals(point - Offset(0f, length.toFloat()), preview.target(0f))
+            assertEquals(Offset(point.x, 0f), preview.target(1f))
+            f.repeater.release(down, 80L)
+            assertEquals(preview.target(0f), f.swipes.single().first.end)
+            assertEquals(100L, f.swipes.single().duration)
+        }
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.austinauyeung.nyuma.c9.settings.domain
 
 import com.austinauyeung.nyuma.c9.core.constants.GestureConstants
 import com.austinauyeung.nyuma.c9.core.domain.ScrollHoldMode
+import kotlin.math.ceil
 
 /**
  * Repeats use all four fields. Swipe on release uses only the two hold timings.
@@ -34,6 +35,17 @@ data class ScrollTuning(
         // Mark a capped 150 + 850 ms timing as explicit so v2 migration keeps the full second.
         return copy(startMs = window, rampMs = ramp, distance = 1f)
     }
+}
+
+internal fun OverlaySettings.minimumQuickSwipePixels(touchSlopPx: Int): Int {
+    val minimum = GestureConstants.minimumSwipePixels(touchSlopPx)
+    if (!enableShizukuIntegration || swipeDuration != GestureConstants.MIN_SCROLL_DURATION) return minimum
+
+    // Shizuku sends the last move and lift together for flicks. Leave two
+    // samples after crossing touch slop so a scrollable view can start moving.
+    val steps = GestureConstants.calculateSteps(swipeDuration)
+    if (steps <= 2) return minimum
+    return maxOf(minimum, ceil((touchSlopPx + 1.0) * steps / (steps - 2)).toInt())
 }
 
 internal fun OverlaySettings.scrollTuning(mode: ScrollHoldMode): ScrollTuning {
