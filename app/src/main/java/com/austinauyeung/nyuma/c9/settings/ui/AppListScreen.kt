@@ -202,6 +202,7 @@ internal suspend fun loadInstalledApps(packageManager: PackageManager): List<App
     withContext(Dispatchers.IO) {
         try {
             val packages = packageManager.packagesFor(Intent.CATEGORY_LAUNCHER) +
+                packageManager.packagesFor(Intent.CATEGORY_LEANBACK_LAUNCHER) +
                 packageManager.packagesFor(Intent.CATEGORY_HOME)
 
             packages.mapNotNull { name ->
