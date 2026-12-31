@@ -74,12 +74,14 @@ class CoreManager(
                 modeCoordinator.deactivate(OverlayMode.GRID, fromAutoHide = false)
                 interruptInput()
             }
+            val beforeRepeat = { refreshInputPriority(true) }
             gridActions = GridActionHandler(
-                gridStateManager, gestureManager, settingsFlow, mainScope, orientationHandler::getCurrentOrientation
+                gridStateManager, gestureManager, settingsFlow, mainScope, beforeRepeat,
+                orientationHandler::getCurrentOrientation
             )
             cursorActions = CursorActionHandler(
                 cursorStateManager, gestureManager, settingsFlow, mainScope,
-                orientationHandler::getCurrentOrientation, dimensions
+                orientationHandler::getCurrentOrientation, dimensions, beforeRepeat
             )
             input = InputQueue(mainScope, applyTouch, ::processButton) { error ->
                 Logger.e("Could not process button, clearing active input", error)

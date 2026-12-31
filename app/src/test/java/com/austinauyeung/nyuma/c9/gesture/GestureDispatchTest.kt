@@ -179,6 +179,31 @@ class GestureDispatchTest {
     }
 
     @Test
+    fun repeatRechecksInputPriorityAfterThePreviousGestureFinishes() = runBlocking {
+        val fixture = Fixture(this)
+        assertTrue(fixture.manager.performScroll(ScrollDirection.DOWN))
+        var held = true
+        var checks = 0
+        var calls = 0
+        val job = GestureUtility.launchContinuousGesture(
+            this, fixture.manager, 0, { held },
+            beforeRepeat = {
+                checks++
+                held = false
+            },
+        ) {
+            calls++
+            false
+        }
+        yield()
+        assertEquals(0, checks)
+        fixture.standard.pending.single().complete(true)
+        job.join()
+        assertEquals(1, checks)
+        assertEquals(0, calls)
+    }
+
+    @Test
     fun releaseDuringReadinessWaitSuppressesRepeat() = runBlocking {
         val fixture = Fixture(this)
         assertTrue(fixture.manager.performScroll(ScrollDirection.DOWN))

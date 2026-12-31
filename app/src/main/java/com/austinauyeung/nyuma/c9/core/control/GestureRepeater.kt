@@ -20,6 +20,7 @@ internal class GestureRepeater(
     private val scope: CoroutineScope,
     private val gestures: GestureManager,
     private val settings: StateFlow<OverlaySettings>,
+    private val beforeRepeat: () -> Unit = {},
     private val uptime: () -> Long = { SystemClock.uptimeMillis() },
 ) {
     private var active: ButtonAction? = null
@@ -57,6 +58,7 @@ internal class GestureRepeater(
             gestureManager = gestures,
             initialDelay = delay,
             condition = { active == action && gestures.supportsMotion() },
+            beforeRepeat = beforeRepeat,
             action = { perform(true) }
         )
     }

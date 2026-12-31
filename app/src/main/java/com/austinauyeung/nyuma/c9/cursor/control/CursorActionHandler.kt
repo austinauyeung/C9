@@ -33,8 +33,9 @@ class CursorActionHandler(
     private val mainScope: CoroutineScope,
     private val orientationProvider: () -> OrientationUtil.Orientation,
     private val dimensionsFlow: StateFlow<ScreenDimensions>,
+    private val beforeRepeat: () -> Unit = {},
 ) {
-    private val repeat = GestureRepeater(mainScope, gestureManager, settingsFlow)
+    private val repeat = GestureRepeater(mainScope, gestureManager, settingsFlow, beforeRepeat)
     private var movementJob: Job? = null
     private var currentEdge = ScreenEdge.NONE
     private var slowScrollJob: Job? = null
@@ -177,6 +178,7 @@ class CursorActionHandler(
             gestureManager = gestureManager,
             initialDelay = settings.scrollDuration,
             condition = { currentEdge == edge && gestureManager.supportsMotion() },
+            beforeRepeat = beforeRepeat,
             action = { performSlowScroll(edge) }
         )
     }

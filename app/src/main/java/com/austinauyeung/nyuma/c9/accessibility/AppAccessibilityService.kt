@@ -265,7 +265,16 @@ class AppAccessibilityService : AccessibilityService(), LifecycleOwner,
             val currentApp = if (locked || (inputCheck && typing)) {
                 conditions?.app
             } else {
-                applicationWindow()?.root?.packageName?.toString() ?: conditions?.app
+                val observed = applicationWindow()?.root?.packageName?.toString()
+                val previous = conditions?.app
+                // The window list can still point to a detached app during a switch.
+                // Use the active root to veto old input, never to select an app rule.
+                if (checkApp && observed == null && previous != null &&
+                    rootInActiveWindow?.packageName?.toString() != previous
+                ) {
+                    core.onForegroundAppChanged()
+                }
+                observed ?: previous
             }
             val next = policy.resolve(currentApp, imeVisible = typing, locked = locked)
             if (next == conditions) return

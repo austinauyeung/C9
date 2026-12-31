@@ -14,9 +14,10 @@ class GridActionHandler(
     private val gestureManager: GestureManager,
     private val settingsFlow: StateFlow<OverlaySettings>,
     private val mainScope: CoroutineScope,
+    beforeRepeat: () -> Unit = {},
     private val orientationProvider: () -> OrientationUtil.Orientation,
 ) {
-    private val repeat = GestureRepeater(mainScope, gestureManager, settingsFlow)
+    private val repeat = GestureRepeater(mainScope, gestureManager, settingsFlow, beforeRepeat)
     private var heldCell: Int? = null
     private var targeted = false
     private var tapStarted = false
