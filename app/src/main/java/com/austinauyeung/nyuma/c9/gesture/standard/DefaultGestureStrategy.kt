@@ -25,7 +25,19 @@ internal class AccessibilityMotion(
     val moveMs: Long,
     val release: FingerPath? = null,
     val releaseDelayMs: Long = 0L,
-)
+) {
+    fun steps(smooth: Boolean, touchSlopPx: Int): Int {
+        if (!smooth) return 1
+        // Android rounds the points of a continued stroke to pixels. A segment
+        // with no movement can strand a pointer until the next gesture.
+        val travel = fingers.maxOf { (it.end - it.start).getDistance() }
+        // For swipes, cross touch slop in the first dispatch, before waiting
+        // for any continuation callbacks. A pinch can have one pinned finger.
+        val spacing = if (fingers.size == 1) GestureConstants.minimumSwipePixels(touchSlopPx) else 1
+        val limit = (travel / spacing).toInt().coerceAtLeast(1)
+        return minOf(GestureConstants.calculateSteps(moveMs), limit)
+    }
+}
 
 internal fun MotionGesture.accessibilityMotion(touchSlopPx: Int): AccessibilityMotion? {
     if (style != GestureStyle.FIXED_2 || second != null) {
@@ -67,9 +79,10 @@ class DefaultGestureStrategy(private val service: AccessibilityService) : Gestur
 
     override suspend fun performGesture(gesture: MotionGesture, onAccepted: () -> Unit): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-        val motion = gesture.accessibilityMotion(touchSlopPx) ?: return false
+        val slop = touchSlopPx
+        val motion = gesture.accessibilityMotion(slop) ?: return false
         val chain = StrokeChain()
-        val steps = if (gesture.smooth) GestureConstants.calculateSteps(motion.moveMs) else 1
+        val steps = motion.steps(gesture.smooth, slop)
         return try {
             for (step in 1..steps) {
                 val ok = chain.dispatch(

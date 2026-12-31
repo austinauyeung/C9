@@ -253,6 +253,36 @@ class GestureDispatchTest {
     }
 
     @Test
+    fun smoothingNeverSplitsAShortSwipeIntoStationaryContinuations() {
+        for (style in GestureStyle.entries) {
+            val tiny = FingerPath(Offset(160f, 240f), Offset(160f, 225.6f))
+            val swipe = MotionGesture(tiny, null, 300L, style, smooth = true)
+            assertEquals(1, checkNotNull(swipe.accessibilityMotion(8)).steps(true, 8))
+
+            val large = tiny.copy(end = Offset(160f, 0f))
+            val motion = checkNotNull(swipe.copy(first = large).accessibilityMotion(8))
+            assertEquals(1, motion.steps(false, 8))
+            val steps = motion.steps(true, 8)
+            assertTrue(steps > 1)
+            val path = motion.fingers.single()
+            assertTrue((path.point(1, steps) - path.start).getDistance() > 8f)
+        }
+    }
+
+    @Test
+    fun smoothingUsesTheMovingPinchFingerAndKeepsEachStepAtLeastOnePixel() {
+        val pinned = FingerPath(Offset.Zero, Offset.Zero)
+        val moving = FingerPath(Offset(160f, 249.6f), Offset(160f, 264f))
+        val pinch = MotionGesture(pinned, moving, 500L, GestureStyle.FIXED, smooth = true)
+        val motion = checkNotNull(pinch.accessibilityMotion(8))
+        val steps = motion.steps(true, 8)
+        assertTrue(steps in 2..14)
+        for (step in 1..steps) {
+            assertTrue((moving.point(step, steps) - moving.point(step - 1, steps)).getDistance() >= 1f)
+        }
+    }
+
+    @Test
     fun fixed2RequiresEnoughDistanceAndTimeToMoveBeforeRelease() {
         val path = FingerPath(Offset(100f, 18f), Offset(100f, 0f))
         val swipe = MotionGesture(path, null, 100L, GestureStyle.FIXED_2, smooth = false)
