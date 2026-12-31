@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="grid_use_pointer">Show Cursor Instead of Numbers</string>
+    <string name="grid_use_pointer_description">Slide to each new grid’s center and snap to the final tap point. Uses your custom icon when enabled.</string>
+</resources>

@@ -3,14 +3,17 @@ package com.austinauyeung.nyuma.c9.gesture.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import com.austinauyeung.nyuma.c9.core.constants.GestureConstants
 import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
 import com.austinauyeung.nyuma.c9.core.logs.Logger
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,28 +42,23 @@ enum class GestureType {
 fun GestureVisualization(
     gesturePaths: List<GesturePath>,
     dimensions: ScreenDimensions,
-    settings: OverlaySettings? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    settings: OverlaySettings? = null
 ) {
-    var visualSize = settings?.visualSize?.toFloat() ?: GestureConstants.DEFAULT_SIZE.toFloat()
-    visualSize *= GestureConstants.SIZE_MULTIPLIER * dimensions.getScreenScaleFactor()
-    val circleColor = Color.White.copy(alpha = 0.8f)
+    val radius = dimensions.visualRadius(settings?.visualSize ?: GestureConstants.DEFAULT_SIZE)
+    val outline = remember(radius) { Stroke(width = radius * 0.3f) }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        gesturePaths.forEach { gesturePath ->
-            drawCircle(
-                color = Color.Black,
-                radius = visualSize,
-                center = gesturePath.currentPosition,
-                style = Stroke(width = visualSize * 0.3f),
-            )
-            drawCircle(
-                color = circleColor,
-                radius = visualSize,
-                center = gesturePath.currentPosition,
-            )
-        }
+        gesturePaths.forEach { path -> drawTouchPoint(path.currentPosition, radius, outline) }
     }
+}
+
+internal fun ScreenDimensions.visualRadius(size: Int): Float =
+    size * GestureConstants.SIZE_MULTIPLIER * getScreenScaleFactor()
+
+internal fun DrawScope.drawTouchPoint(center: Offset, radius: Float, outline: Stroke) {
+    drawCircle(Color.Black, radius, center, style = outline)
+    drawCircle(Color.White.copy(alpha = 0.8f), radius, center)
 }
 
 fun calculateInterpolatedPosition(
@@ -72,6 +70,9 @@ fun calculateInterpolatedPosition(
     val y = startPosition.y + (endPosition.y - startPosition.y) * fraction
     return Offset(x, y)
 }
+
+private fun List<GesturePath>.atPosition(id: String, point: Offset): List<GesturePath> =
+    if (isEmpty()) this else map { if (it.id == id) it.copy(currentPosition = point) else it }
 
 fun animateGesturePath(
     gestureId: String,
@@ -105,27 +106,19 @@ fun animateGesturePath(
                         elapsedFraction,
                     )
 
-                pathsFlow.update { currentPaths ->
-                    currentPaths.map {
-                        if (it.id == gestureId) it.copy(currentPosition = currentPosition) else it
-                    }
-                }
+                pathsFlow.update { it.atPosition(gestureId, currentPosition) }
 
                 delay(16)
             }
 
-            pathsFlow.update { currentPaths ->
-                currentPaths.map {
-                    if (it.id == gestureId) it.copy(currentPosition = endPosition) else it
-                }
-            }
+            pathsFlow.update { it.atPosition(gestureId, endPosition) }
 
             delay(50)
-            pathsFlow.update { currentPaths ->
-                currentPaths.filter { it.id != gestureId }
-            }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e("Error updating gesture position", e)
+        } finally {
             pathsFlow.update { currentPaths ->
                 currentPaths.filter { it.id != gestureId }
             }

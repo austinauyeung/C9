@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_loading">Loading settings…</string>
+    <string name="settings_read_failed">Could not load settings. Retrying automatically…</string>
+    <string name="settings_using_previous">Could not refresh settings. Showing your last saved values while C9 retries.</string>
+    <string name="settings_recovered">Some stored options were invalid. C9 is using supported values.</string>
+    <string name="settings_stored_conflict">Both cursors had the same activation key. The grid keeps it. Choose a different key for the standard cursor.</string>
+    <string name="settings_save_failed">Could not save settings. Please try again.</string>
+    <string name="settings_icon_failed">Could not update the icon. Check storage and choose a readable image up to 16 MiB and 16 megapixels.</string>
+    <string name="settings_conflicting_keys">Key not changed. Choose different activation keys for the grid and standard cursor.</string>
+    <string name="settings_dismiss">Dismiss</string>
+    <string name="settings_scroll_icon_missing">Select an icon or use the screen border with the current cursor.</string>
+</resources>

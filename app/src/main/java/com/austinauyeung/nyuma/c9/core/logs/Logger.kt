@@ -36,6 +36,15 @@ object Logger {
         LogManager.addLog(Level.DEBUG, message, tag)
     }
 
+    /** Avoid formatting hot-path messages when neither log destination is enabled. */
+    internal inline fun d(message: () -> String) {
+        if (minLogLevel.ordinal <= Level.DEBUG.ordinal) {
+            d(message())
+        } else {
+            LogManager.addLog(Level.DEBUG, message = message)
+        }
+    }
+
     fun i(
         message: String,
         tag: String? = null,

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gesture_behavior">Behavior</string>
+    <string name="gesture_duration_ms">%1$s ms</string>
+    <string name="gesture_axis_percent">%1$s%% of axis at most</string>
+
+    <string name="gesture_style">Gesture Style</string>
+    <string name="gesture_fixed_1_description">Fixed distance, implementation 1</string>
+    <string name="gesture_fixed_2_description">Fixed distance, implementation 2</string>
+    <string name="gesture_inertia_description">Momentum-based</string>
+    <string name="gesture_fixed_1">Fixed 1</string>
+    <string name="gesture_fixed_2">Fixed 2</string>
+    <string name="gesture_inertia">Inertia</string>
+    <string name="gesture_visualization_category">Visualization</string>
+    <string name="gesture_visualization">Gesture Visualization</string>
+    <string name="gesture_visualization_description">Show gestures on screen</string>
+    <string name="gesture_visualization_size">Gesture Visualization Size</string>
+
+    <string name="gesture_natural_scrolling">Natural Scrolling</string>
+    <string name="gesture_natural_scrolling_description">Use content-based scrolling instead of standard scrolling</string>
+    <string name="gesture_scroll_duration">Scroll Duration</string>
+    <string name="gesture_scroll_distance">Scroll Distance</string>
+    <string name="gesture_continuous_scrolling">Continuous Scrolling</string>
+    <string name="gesture_continuous_scroll_duration">Continuous Scroll Duration</string>
+    <string name="gesture_continuous_scroll_distance">Continuous Scroll Distance</string>
+    <string name="gesture_acceleration_start">Acceleration Start</string>
+    <string name="gesture_acceleration_duration">Acceleration Duration</string>
+    <string name="gesture_edge_scrolling">Edge Scrolling (Decelerated)</string>
+    <string name="gesture_edge_scroll_duration">Edge Scroll Duration</string>
+    <string name="gesture_edge_scroll_distance">Edge Scroll Distance</string>
+
+    <string name="gesture_zoom_duration">Zoom Duration</string>
+    <string name="gesture_zoom_distance">Zoom Distance</string>
+
+    <string name="autohide_locations">Temporarily Hide</string>
+    <string name="autohide_text_fields">When the keyboard opens</string>
+    <string name="autohide_lock_screen">On the lock screen</string>
+    <string name="autohide_applications">Applications</string>
+    <string name="autohide_application_list_type">Application List Type</string>
+    <string name="autohide_allow">Allow</string>
+    <string name="autohide_deny">Deny</string>
+    <string name="cursor_behavior_default">Default Behavior</string>
+    <string name="cursor_behavior_exceptions">App Exceptions</string>
+    <string name="cursor_behavior_no_exceptions">All apps use the default</string>
+    <plurals name="cursor_behavior_exception_count">
+        <item quantity="one">%1$d app configured</item>
+        <item quantity="other">%1$d apps configured</item>
+    </plurals>
+    <string name="cursor_behavior_search">Search apps</string>
+    <string name="cursor_behavior_no_results">No matching apps</string>
+    <string name="cursor_behavior_use_default">Use default</string>
+    <string name="cursor_behavior_inherited">Default · %1$s</string>
+    <string name="cursor_behavior_manual">Manual</string>
+    <string name="cursor_behavior_manual_hint">Resume your last manual choice, including Off.</string>
+    <string name="cursor_behavior_hide">Hide on entry</string>
+    <string name="cursor_behavior_hide_hint">Hide either cursor when the app opens. You can still turn it on.</string>
+    <string name="cursor_behavior_standard">Show Standard</string>
+    <string name="cursor_behavior_grid">Show Grid</string>
+    <string name="cursor_behavior_show_hint">Show once when the app opens.</string>
+    <string name="cursor_behavior_suggested">Suggested</string>
+    <string name="cursor_behavior_shortcut">No activation key. Use a shortcut to turn it off.</string>
+</resources>

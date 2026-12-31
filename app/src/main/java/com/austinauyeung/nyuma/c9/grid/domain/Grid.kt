@@ -1,5 +1,6 @@
 package com.austinauyeung.nyuma.c9.grid.domain
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 
 /**
@@ -10,7 +11,8 @@ data class Grid(
     val y: Float,
     val width: Float,
     val height: Float,
-    val level: Int
+    val level: Int,
+    val finalPointer: Offset? = null,
 ) {
     fun getBounds(): Rect = Rect(x, y, x + width, y + height)
     private fun getScreenCenter(): Pair<Float, Float> = Pair(x + width / 2, y + height / 2)

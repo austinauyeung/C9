@@ -1,16 +1,14 @@
 package com.austinauyeung.nyuma.c9.settings.ui
 
 import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,28 +17,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -51,8 +43,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,27 +52,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.toColorInt
 import com.austinauyeung.nyuma.c9.BuildConfig
+import com.austinauyeung.nyuma.c9.C9
 import com.austinauyeung.nyuma.c9.R
 import com.austinauyeung.nyuma.c9.core.constants.ApplicationConstants
 import com.austinauyeung.nyuma.c9.core.shizuku.ShizukuConnection
 import com.austinauyeung.nyuma.c9.core.shizuku.ShizukuStatus
 import com.austinauyeung.nyuma.c9.cursor.domain.ControlScheme
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * Main settings screen.
@@ -115,67 +104,75 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
         ) {
             if (BuildConfig.DEBUG) {
-                NoteItem("Pre-Release Version", Icons.Default.Info, "Information")
+                NoteItem(
+                    stringResource(R.string.general_prerelease),
+                    Icons.Default.Info,
+                    stringResource(R.string.general_information),
+                )
             }
 
             PermissionStatusBanner(
-                title = "Accessibility Service",
+                title = stringResource(R.string.general_accessibility_service),
                 status = uiState.isAccessibilityServiceEnabled,
                 onClickAction = {
                     context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 },
             )
 
-            if (uiState.enableShizukuIntegration) {
+            if (uiState.settings.enableShizukuIntegration) {
                 val shizukuStatus = ShizukuConnection.statusFlow.collectAsState().value
                 PermissionStatusBanner(
-                    title = "Shizuku Service",
+                    title = stringResource(R.string.general_shizuku_service),
                     status = shizukuStatus == ShizukuStatus.READY,
                     onClickAction = {
                         when (shizukuStatus) {
-                            ShizukuStatus.PERMISSION_REQUIRED -> ShizukuConnection.requestPermission()
+                            ShizukuStatus.PERMISSION_REQUIRED -> ShizukuConnection.requestPermission(forceRequest = true)
+                            ShizukuStatus.ERROR, ShizukuStatus.NOT_AVAILABLE -> C9.getInstance().retryShizuku()
                             else -> {}
                         }
                     }
                 )
             }
 
-            PreferenceCategory(title = "Input Modes") {
+            PreferenceCategory(title = stringResource(R.string.general_input_modes)) {
                 SimplePreferenceItem(
-                    title = "Grid Cursor",
+                    title = stringResource(R.string.settings_grid_cursor),
                     subtitle =
-                    if (uiState.gridActivationKey == OverlaySettings.KEY_NONE) {
-                        "Unmapped"
+                    if (uiState.settings.gridActivationKey == OverlaySettings.KEY_NONE) {
+                        stringResource(R.string.general_unmapped)
                     } else {
-                        "Mapped"
+                        stringResource(R.string.general_mapped)
                     },
                     onClick = onNavigateToGridSettings,
                 )
 
                 SimplePreferenceItem(
-                    title = "Standard Cursor",
+                    title = stringResource(R.string.settings_standard_cursor),
                     subtitle =
-                    if (uiState.cursorActivationKey == OverlaySettings.KEY_NONE) {
-                        "Unmapped"
+                    if (uiState.settings.cursorActivationKey == OverlaySettings.KEY_NONE) {
+                        stringResource(R.string.general_unmapped)
                     } else {
-                        "Mapped"
+                        stringResource(R.string.general_mapped)
                     },
                     onClick = onNavigateToCursorSettings,
                 )
             }
 
-            PreferenceCategory(title = "Behavior") {
+            PreferenceCategory(title = stringResource(R.string.general_behavior)) {
                 SimplePreferenceItem(
-                    title = "Auto-Hide Cursor Options",
-                    subtitle = "Automatically hide and restore the cursor",
+                    title = stringResource(R.string.settings_auto_hide_cursor_options),
+                    subtitle = stringResource(R.string.general_auto_hide_summary),
                     onClick = onNavigateToAutoHideSettings
                 )
 
                 SliderPreferenceItem(
-                    title = "Activation Duration",
-                    value = uiState.activationDuration.toFloat(),
+                    title = stringResource(R.string.general_activation_duration),
+                    value = uiState.settings.activationDuration.toFloat(),
                     valueRange = ApplicationConstants.MIN_ACTIVATION_HOLD_DURATION.toFloat()..ApplicationConstants.MAX_ACTIVATION_HOLD_DURATION.toFloat(),
-                    valueText = "${uiState.activationDuration} ms",
+                    valueText = stringResource(
+                        R.string.general_activation_ms,
+                        uiState.settings.activationDuration.toString(),
+                    ),
                     onValueChange = { value ->
                         settingsState.updatePreference(value) { settings, v ->
                             settings.copy(activationDuration = v.toLong())
@@ -184,75 +181,68 @@ fun SettingsScreen(
                     steps = 4,
                 )
 
-                if (uiState.activationDuration == 0L) {
+                if (uiState.settings.activationDuration == 0L) {
                     NoteItem(
-                        title = "Activation keys will be fully intercepted",
+                        title = stringResource(R.string.general_activation_intercepted),
                         icon = Icons.Default.Warning,
-                        contentDescription = "Warning",
+                        contentDescription = stringResource(R.string.general_warning),
                         color = Color(0xFFFFF4E6),
                     )
                     NoteItem(
-                        title = "Grid cursor reset and standard cursor control scheme toggle will be disabled",
+                        title = stringResource(R.string.general_activation_controls_disabled),
                         icon = Icons.Default.Warning,
-                        contentDescription = "Warning",
+                        contentDescription = stringResource(R.string.general_warning),
                         color = Color(0xFFFFF4E6),
                     )
                 }
 
                 // The enable switch currently only checks standard cursor settings
                 SwitchPreferenceItem(
-                    title = "Rotate Buttons With Orientation",
-                    subtitle = "Rotate certain D-pad and numpad buttons with phone screen",
-                    checked = uiState.rotateButtonsWithOrientation && (uiState.controlScheme != ControlScheme.TV),
+                    title = stringResource(R.string.general_rotate_buttons),
+                    subtitle = stringResource(R.string.general_rotate_buttons_summary),
+                    checked = uiState.settings.rotateButtonsWithOrientation && (uiState.settings.controlScheme != ControlScheme.TV),
                     onCheckedChange = { value ->
                         settingsState.updatePreference(value) { settings, v ->
                             settings.copy(rotateButtonsWithOrientation = v)
                         }
                     },
-                    enabled = uiState.controlScheme != ControlScheme.TV
+                    enabled = uiState.settings.controlScheme != ControlScheme.TV
                 )
 
-                SwitchPreferenceItem(
-                    title = "Show Notification Icon",
-                    subtitle = "Show icon when cursor is activated",
-                    checked = uiState.showNotification,
-                    onCheckedChange = { value ->
-                        settingsState.updatePreference(value) { settings, v ->
-                            settings.copy(showNotification = v)
-                        }
-                    },
-                )
+                NotificationPreference(uiState.settings.showNotification) { enabled ->
+                    settingsState.updatePreference(enabled) { settings, value -> settings.copy(showNotification = value) }
+                }
             }
 
-            PreferenceCategory(title = "Gestures") {
+            PreferenceCategory(title = stringResource(R.string.general_gestures)) {
                 SimplePreferenceItem(
-                    title = "Common Gesture Options",
-                    subtitle = "Settings that apply to both scrolls and zooms",
+                    title = stringResource(R.string.settings_common_gesture_options),
+                    subtitle = stringResource(R.string.general_common_gesture_summary),
                     onClick = onNavigateToCommonGestureSettings
                 )
 
                 SimplePreferenceItem(
-                    title = "Scroll Options",
-                    subtitle = "Settings specific to scrolling",
+                    title = stringResource(R.string.settings_scroll_options),
+                    subtitle = stringResource(R.string.general_scroll_summary),
                     onClick = onNavigateToScrollSettings
                 )
 
                 SimplePreferenceItem(
-                    title = "Zoom Options",
-                    subtitle = "Settings specific to zoom",
+                    title = stringResource(R.string.settings_zoom_options),
+                    subtitle = stringResource(R.string.general_zoom_summary),
                     onClick = onNavigateToZoomSettings
                 )
             }
 
-            PreferenceCategory(title = "Advanced") {
+            PreferenceCategory(title = stringResource(R.string.general_advanced)) {
                 SimplePreferenceItem(
-                    title = "Developer Options",
-                    subtitle = "Additional configurable features",
+                    title = stringResource(R.string.settings_developer_options),
+                    subtitle = stringResource(R.string.general_developer_options_summary),
                     onClick = onNavigateToDebugOptions
                 )
             }
 
-            PreferenceCategory(title = "About") {
+            PreferenceCategory(title = stringResource(R.string.general_about)) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -267,7 +257,7 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Visit github.com/austinauyeung/C9 for instructions and updates.",
+                                text = stringResource(R.string.general_about_instructions),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -281,7 +271,11 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Version: ${BuildConfig.VERSION_NAME}-${if (BuildConfig.DEBUG) "debug" else "release"}",
+                                text = stringResource(
+                                    R.string.general_version,
+                                    BuildConfig.VERSION_NAME,
+                                    stringResource(if (BuildConfig.DEBUG) R.string.general_debug else R.string.general_release),
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -316,40 +310,15 @@ fun PreferenceCategory(
 }
 
 @Composable
-private fun PreferenceItem(
-    title: String,
-    subtitle: String? = null,
-    onClick: (() -> Unit)? = null,
-) {
-    Surface(
-        onClick = onClick ?: {},
-        enabled = onClick != null,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(dimensionResource(R.dimen.padding_standard)),
-        ) {
-            Text(text = title)
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun SliderPreferenceItem(
     title: String,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     valueText: String,
+    modifier: Modifier = Modifier,
     steps: Int = 0,
     onValueChange: (Float) -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -364,6 +333,7 @@ fun SliderPreferenceItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Slider(
+                modifier = modifier,
                 value = value,
                 onValueChange = onValueChange,
                 valueRange = valueRange,
@@ -383,6 +353,7 @@ fun SwitchPreferenceItem(
     enabled: Boolean = true
 ) {
     Surface(
+        enabled = enabled,
         onClick = { onCheckedChange(!checked) },
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -421,7 +392,7 @@ fun <T> DropdownPreferenceItem(
     enabled: Boolean? = true
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val selectedText = options.find { it.first == selectedOption }?.second ?: "Select"
+    val selectedText = options.find { it.first == selectedOption }?.second ?: stringResource(R.string.general_select)
     val itemEnabled = enabled ?: true
 
     val titleColor = if (itemEnabled) {
@@ -441,12 +412,8 @@ fun <T> DropdownPreferenceItem(
         modifier = Modifier.fillMaxWidth(),
         enabled = itemEnabled
     ) {
-        Row(
-            modifier = Modifier.padding(dimensionResource(R.dimen.padding_standard)),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+        DropdownLayout(description = { modifier ->
+            Column(modifier) {
                 Text(text = title, color = titleColor)
                 if (subtitle != null) {
                     Text(
@@ -456,20 +423,18 @@ fun <T> DropdownPreferenceItem(
                     )
                 }
             }
-
-            Box {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(start = 8.dp),
-                ) {
+        }) { modifier ->
+            Box(modifier) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = selectedText,
+                        modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.bodyMedium,
                         color = subtitleColor,
                     )
                     Icon(
                         imageVector = Icons.Default.ArrowDropDown,
-                        contentDescription = "Select",
+                        contentDescription = stringResource(R.string.general_select),
                         tint = if (itemEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
                     )
                 }
@@ -488,6 +453,29 @@ fun <T> DropdownPreferenceItem(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DropdownLayout(
+    description: @Composable (Modifier) -> Unit,
+    selection: @Composable (Modifier) -> Unit,
+) {
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth().padding(dimensionResource(R.dimen.padding_standard)),
+    ) {
+        // Leave space for the description on small displays and with larger text.
+        if (maxWidth < 280.dp * LocalDensity.current.fontScale) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                description(Modifier)
+                selection(Modifier.align(Alignment.End))
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                description(Modifier.weight(1f))
+                selection(Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -528,7 +516,9 @@ private fun PermissionStatusBanner(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = if (status) "Permission Granted" else "Permission Required",
+                        text = stringResource(
+                            if (status) R.string.general_permission_granted else R.string.general_permission_required
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -537,7 +527,7 @@ private fun PermissionStatusBanner(
                     Spacer(modifier = Modifier.weight(1f))
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Configure",
+                        contentDescription = stringResource(R.string.settings_configure),
                         tint = MaterialTheme.colorScheme.primary,
                     )
                 }
@@ -566,9 +556,9 @@ fun SetKeyPreferenceItem(
 ) {
     val subtitle =
         if (currentKeyCode == OverlaySettings.KEY_NONE) {
-            "Currently not mapped"
+            stringResource(R.string.general_key_unmapped)
         } else {
-            "Current: ${KeyEvent.keyCodeToString(currentKeyCode)}"
+            stringResource(R.string.general_key_current, KeyEvent.keyCodeToString(currentKeyCode))
         }
 
     SimplePreferenceItem(
@@ -580,13 +570,13 @@ fun SetKeyPreferenceItem(
 
 @Composable
 fun ClearKeyPreferenceItem(
-    title: String = "Clear Activation Key",
+    title: String = stringResource(R.string.general_clear_activation_key),
     mode: String,
     onClearKey: () -> Unit,
 ) {
     SimplePreferenceItem(
         title = title,
-        subtitle = "Unmaps $mode",
+        subtitle = stringResource(R.string.general_key_unmaps, mode),
         onClick = onClearKey,
     )
 }
@@ -670,296 +660,6 @@ fun NoteItem(
     }
 }
 
-data class AppInfo(
-    val packageName: String,
-    val appName: String,
-    val isSystemApp: Boolean,
-    val hasLauncherActivity: Boolean = false,
-    val isHomeLauncher: Boolean = false
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun AppListScreen(
-    settingsState: SettingsState,
-    getter: (SettingsUiState) -> Set<String>,
-    setter: (OverlaySettings, Set<String>) -> OverlaySettings,
-    onNavigateBack: () -> Unit
-) {
-    val uiState by settingsState.uiState.collectAsState()
-    val context = LocalContext.current
-    var installedApps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-    var showSystemApps by remember { mutableStateOf(false) }
-
-    LaunchedEffect(showSystemApps) {
-        isLoading = true
-        installedApps = withContext(Dispatchers.IO) {
-            loadInstalledApps(context.packageManager, showSystemApps)
-        }
-        isLoading = false
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Select Applications") },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back"
-                        )
-                    }
-                }
-            )
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-//            Column(
-//                modifier = Modifier
-//                    .fillMaxWidth()
-//                    .padding(16.dp)
-//            ) {
-//                Row(
-//                    modifier = Modifier.fillMaxWidth(),
-//                    verticalAlignment = Alignment.CenterVertically
-//                ) {
-//                    Text(
-//                        text = "Show system apps",
-//                        modifier = Modifier.weight(1f),
-//                        style = MaterialTheme.typography.bodyMedium
-//                    )
-//                    Switch(
-//                        checked = showSystemApps,
-//                        onCheckedChange = { showSystemApps = it }
-//                    )
-//                }
-//
-//                Text(
-//                    text = "Showing ${installedApps.size} apps",
-//                    style = MaterialTheme.typography.bodySmall,
-//                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-//                    modifier = Modifier.padding(top = 4.dp)
-//                )
-//            }
-//
-//            HorizontalDivider()
-
-            if (isLoading) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 8.dp)
-                ) {
-                    items(installedApps) { app ->
-                        AppItem(
-                            app = app,
-                            isSelected = app.packageName in getter(uiState),
-                            onSelectionChanged = { isSelected ->
-                                val newSet = if (isSelected) {
-                                    getter(uiState) + app.packageName
-                                } else {
-                                    getter(uiState) - app.packageName
-                                }
-                                settingsState.updatePreference(newSet) { settings, v ->
-                                    setter(settings, v)
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun AppItem(
-    app: AppInfo,
-    isSelected: Boolean,
-    onSelectionChanged: (Boolean) -> Unit
-) {
-    val context = LocalContext.current
-    var appIcon by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-
-    LaunchedEffect(app.packageName) {
-        withContext(Dispatchers.IO) {
-            try {
-                val drawable = context.packageManager.getApplicationIcon(app.packageName)
-                val bitmap = drawable.toBitmap(48, 48)
-                appIcon = bitmap.asImageBitmap()
-            } catch (_: Exception) {}
-        }
-    }
-
-    Surface(
-        onClick = { onSelectionChanged(!isSelected) },
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (appIcon != null) {
-                androidx.compose.foundation.Image(
-                    bitmap = appIcon!!,
-                    contentDescription = null,
-                    modifier = Modifier.size(32.dp)
-                )
-            } else {
-                Box(
-                    modifier = Modifier.size(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = app.appName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = app.packageName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-//                if (app.isHomeLauncher) {
-//                    Text(
-//                        text = "Home launcher",
-//                        style = MaterialTheme.typography.labelSmall,
-//                        color = MaterialTheme.colorScheme.tertiary
-//                    )
-//                } else if (app.hasLauncherActivity) {
-//                    Text(
-//                        text = if (app.isSystemApp) "System app" else "User app",
-//                        style = MaterialTheme.typography.labelSmall,
-//                        color = if (app.isSystemApp) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-//                    )
-//                } else {
-//                    Text(
-//                        text = "System app",
-//                        style = MaterialTheme.typography.labelSmall,
-//                        color = MaterialTheme.colorScheme.outline
-//                    )
-//                }
-            }
-
-            Checkbox(
-                checked = isSelected,
-                onCheckedChange = onSelectionChanged
-            )
-        }
-    }
-}
-
-suspend fun loadInstalledApps(packageManager: PackageManager, includeSystemApps: Boolean): List<AppInfo> {
-    return withContext(Dispatchers.IO) {
-        try {
-            val allRelevantApps = mutableSetOf<ApplicationInfo>()
-
-            val launcherIntent = Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_LAUNCHER)
-            }
-            val launcherActivities = packageManager.queryIntentActivities(launcherIntent, 0)
-            val launcherPackages = launcherActivities.mapNotNull { it.activityInfo?.packageName }.toSet()
-
-            launcherActivities.forEach { resolveInfo ->
-                try {
-                    val packageName = resolveInfo.activityInfo?.packageName
-                    if (packageName != null) {
-                        val appInfo = packageManager.getApplicationInfo(packageName, 0)
-                        allRelevantApps.add(appInfo)
-                    }
-                } catch (_: Exception) {}
-            }
-
-            // Add stock launcher
-            val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_HOME)
-            }
-            val homeActivities = packageManager.queryIntentActivities(homeIntent, 0)
-            val homePackages = homeActivities.mapNotNull { it.activityInfo?.packageName }.toSet()
-
-            homeActivities.forEach { resolveInfo ->
-                try {
-                    val packageName = resolveInfo.activityInfo?.packageName
-                    if (packageName != null) {
-                        val appInfo = packageManager.getApplicationInfo(packageName, 0)
-                        allRelevantApps.add(appInfo)
-                    }
-                } catch (_: Exception) {}
-            }
-
-            allRelevantApps.mapNotNull { appInfo ->
-                try {
-                    val packageName = appInfo.packageName
-
-                    val appName = packageManager.getApplicationLabel(appInfo).toString()
-                    val isSystemApp = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
-                            (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
-
-//                    if (!includeSystemApps && isSystemApp) return@mapNotNull null
-                    if (appName.isBlank()) return@mapNotNull null
-
-                    val isEnabled = try {
-                        appInfo.enabled
-                    } catch (e: Exception) {
-                        true
-                    }
-                    if (!isEnabled) return@mapNotNull null
-
-                    AppInfo(
-                        packageName = packageName,
-                        appName = appName,
-                        isSystemApp = isSystemApp,
-                        hasLauncherActivity = packageName in launcherPackages,
-                        isHomeLauncher = packageName in homePackages
-                    )
-                } catch (e: Exception) {
-                    null
-                }
-            }
-                .distinctBy { it.packageName }
-                .sortedWith(
-                    compareBy<AppInfo>
-//                        { !it.isHomeLauncher }
-//                        .thenBy { !it.hasLauncherActivity }
-//                        .thenBy { it.isSystemApp }
-//                        .thenBy
-                    { it.appName.lowercase() }
-                )
-        } catch (e: Exception) {
-            emptyList()
-        }
-    }
-}
-
 @Composable
 fun ColorPickerDialog(
     initialColorHex: String,
@@ -975,19 +675,23 @@ fun ColorPickerDialog(
             )
         )
     }
-    var isError by remember { mutableStateOf(false) }
 
-    val previewColor = try {
-        Color("#${colorHex.text}".toColorInt())
-        isError = false
-        Color("#${colorHex.text}".toColorInt())
-    } catch (e: Exception) {
-        isError = true
-        Color.Black
+    // A keyboard Done event can arrive before the next composition. Read the same
+    // derived color from both the preview and the save callback.
+    val parsedColor by remember {
+        derivedStateOf {
+            try {
+                Color("#${colorHex.text}".toColorInt())
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
     }
+    val isError = parsedColor == null
+    val previewColor = parsedColor ?: Color.Black
 
     val saveAction = {
-        if (!isError) {
+        if (parsedColor != null) {
             onColorSelected(colorHex.text)
             onDismiss()
         }
@@ -998,7 +702,7 @@ fun ColorPickerDialog(
         title = { Text(title) },
         text = {
             Column {
-                Text("Enter a hex value. A preview is shown on the right.")
+                Text(stringResource(R.string.general_hex_instructions))
                 Spacer(modifier = Modifier.height(16.dp))
                 OutlinedTextField(
                     value = colorHex,
@@ -1017,21 +721,15 @@ fun ColorPickerDialog(
                             selection = newSelection,
                             composition = input.composition
                         )
-                        try {
-                            Color("#$filtered".toColorInt())
-                            isError = false
-                        } catch (e: Exception) {
-                            isError = true
-                        }
                     },
-                    label = { Text("Hex value") },
+                    label = { Text(stringResource(R.string.general_hex_value)) },
                     singleLine = true,
                     isError = isError,
-                    prefix = { Text("#") },
+                    prefix = { Text(stringResource(R.string.general_hex_prefix)) },
                     supportingText = {
                         if (isError) {
                             Text(
-                                text = "Invalid hex code",
+                                text = stringResource(R.string.general_hex_invalid),
                                 color = Color.Red,
                                 modifier = Modifier.padding(top = 4.dp)
                             )
@@ -1051,28 +749,22 @@ fun ColorPickerDialog(
                         imeAction = ImeAction.Done
                     ),
                     keyboardActions = KeyboardActions(
-                        onDone = {
-                            if (!isError) {
-                                saveAction()
-                            }
-                        }
+                        onDone = { saveAction() }
                     )
                 )
             }
         },
         confirmButton = {
             TextButton(
-                onClick = {
-                    if (!isError) saveAction()
-                },
+                onClick = saveAction,
                 enabled = !isError
             ) {
-                Text("Save")
+                Text(stringResource(R.string.general_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.general_cancel))
             }
         }
     )

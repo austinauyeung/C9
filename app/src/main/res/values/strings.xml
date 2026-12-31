@@ -4,6 +4,12 @@
     <string name="app_name">C9</string>
     <string name="accessibility_service_label">C9</string>
 
+    <!-- Launcher shortcuts -->
+    <string name="shortcut_grid_cursor">Activate Grid Cursor</string>
+    <string name="shortcut_reset_grid">Reset Grid</string>
+    <string name="shortcut_standard_cursor">Activate Standard Cursor</string>
+    <string name="shortcut_toggle_cursor">Toggle Cursor Scroll</string>
+
     <!-- Service -->
 
     <!-- Settings -->

@@ -14,6 +14,8 @@ import com.austinauyeung.nyuma.c9.core.shizuku.ShizukuConnection
 import com.austinauyeung.nyuma.c9.core.shizuku.ShizukuStatus
 import com.austinauyeung.nyuma.c9.gesture.shizuku.ShizukuGestureStrategy
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
+import com.austinauyeung.nyuma.c9.settings.repository.SettingsCodec
+import com.austinauyeung.nyuma.c9.settings.repository.SettingsLoadState
 import com.austinauyeung.nyuma.c9.settings.repository.SettingsRepository
 import com.austinauyeung.nyuma.c9.settings.repository.SettingsRepositoryImpl
 import kotlinx.coroutines.CoroutineScope
@@ -21,71 +23,77 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Checks accessibility service and initializes Shizuku service on Android 11.
  */
 class C9 : Application() {
-    private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+    private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+        name = "settings",
+        produceMigrations = { listOf(SettingsCodec.CursorRulesMigration) },
+    )
     private val _settingsRepository: Lazy<SettingsRepository> =
         lazy {
             SettingsRepositoryImpl(applicationContext.dataStore)
         }
     val settingsRepository: SettingsRepository by _settingsRepository
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var shizukuObserverJob: Job? = null
-    private var _shizukuGestureStrategy: ShizukuGestureStrategy? = null
-    private var settingsObserverJob: Job? = null
-    private lateinit var _settingsFlow: StateFlow<OverlaySettings>
+    private var shizukuStrategy: ShizukuGestureStrategy? = null
+    private val loadState = MutableStateFlow<SettingsLoadState>(SettingsLoadState.Loading)
+    val settingsState = loadState.asStateFlow()
+    private val confirmed = MutableStateFlow(OverlaySettings.DEFAULT)
+    private val settings = confirmed.asStateFlow()
 
-    fun getSettingsFlow(): StateFlow<OverlaySettings> {
-        if (!::_settingsFlow.isInitialized) {
-            _settingsFlow = settingsRepository.getSettings().stateIn(
-                scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
-                started = SharingStarted.Eagerly,
-                initialValue = OverlaySettings()
-            )
-        }
-        return _settingsFlow
+    fun getSettingsFlow(): StateFlow<OverlaySettings> = settings
+
+    fun setShizukuGestureStrategy(strategy: ShizukuGestureStrategy?) {
+        shizukuStrategy = strategy
     }
 
-    fun setShizukuGestureStrategy(strategy: ShizukuGestureStrategy) {
-        _shizukuGestureStrategy = strategy
+    internal fun retryShizuku() {
+        if (!confirmed.value.enableShizukuIntegration) return
+        if (shizukuObserverJob?.isActive == true) ShizukuConnection.refreshStatus()
+        else initializeShizuku()
     }
 
     override fun onCreate() {
         super.onCreate()
         instance = this
 
-        settingsObserverJob = getSettingsFlow()
-            .onEach { settings ->
-                if (settings.enableShizukuIntegration) {
-                    if (shizukuObserverJob == null) {
-                        initializeShizuku()
+        // A single reader supplies every activity and the service. Publish the
+        // confirmed mappings before allowing key handling on first startup.
+        applicationScope.launch {
+            settingsRepository.observeSettings().collect { state ->
+                if (state is SettingsLoadState.Ready) {
+                    val previous = confirmed.value
+                    val next = state.settings
+                    confirmed.value = next
+                    if (!next.collectLogs) LogManager.clear()
+                    if (previous.enableShizukuIntegration != next.enableShizukuIntegration) {
+                        Logger.d(
+                            if (next.enableShizukuIntegration) "Shizuku integration enabled"
+                            else "Shizuku integration disabled"
+                        )
                     }
-                } else {
-                    cleanupShizuku()
+                    if (next.enableShizukuIntegration) {
+                        if (shizukuObserverJob?.isActive != true) initializeShizuku()
+                    } else if (previous.enableShizukuIntegration || shizukuObserverJob != null) {
+                        cleanupShizuku()
+                    }
                 }
-
-                if (!settings.collectLogs) {
-                    LogManager.clear()
-                }
+                loadState.value = state
             }
-            .flowOn(Dispatchers.IO)
-            .launchIn(applicationScope)
-
+        }
         Logger.i("C9 application initialized")
     }
 
     private fun initializeShizuku() {
-        Logger.i("Initializing Shizuku on Android 11")
-        ShizukuConnection.initialize()
+        if (!ShizukuConnection.initialize()) return
         shizukuObserverJob =
             ShizukuConnection.observeStatus { status ->
                 Logger.d("Shizuku status changed: $status")
@@ -98,11 +106,11 @@ class C9 : Application() {
 
                     ShizukuStatus.NOT_AVAILABLE -> {
                         ShizukuConnection.resetPermissionRetryCount()
-                        _shizukuGestureStrategy?.reset()
+                        shizukuStrategy?.reset()
                     }
 
                     ShizukuStatus.ERROR -> {
-                        _shizukuGestureStrategy?.reset()
+                        shizukuStrategy?.reset()
                     }
 
                     ShizukuStatus.READY -> {
@@ -117,15 +125,17 @@ class C9 : Application() {
 
     private fun cleanupShizuku() {
         shizukuObserverJob?.cancel()
-        _shizukuGestureStrategy?.shutdown()
-        ShizukuConnection.cleanup()
-        shizukuObserverJob?.cancel()
+        shizukuObserverJob = null
+        try {
+            shizukuStrategy?.shutdown()
+        } finally {
+            ShizukuConnection.cleanup()
+        }
     }
 
     override fun onTerminate() {
         Logger.i("C9 application terminating")
 
-        settingsObserverJob?.cancel()
         applicationScope.cancel()
         cleanupShizuku()
 

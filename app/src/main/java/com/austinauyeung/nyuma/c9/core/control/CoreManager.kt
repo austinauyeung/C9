@@ -2,8 +2,10 @@ package com.austinauyeung.nyuma.c9.core.control
 
 import android.accessibilityservice.AccessibilityService
 import android.view.KeyEvent
+import android.view.ViewConfiguration
 import androidx.compose.ui.geometry.Offset
 import com.austinauyeung.nyuma.c9.C9
+import com.austinauyeung.nyuma.c9.core.control.ModeCoordinator.OverlayMode
 import com.austinauyeung.nyuma.c9.core.domain.OrientationHandler
 import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
 import com.austinauyeung.nyuma.c9.core.logs.Logger
@@ -18,297 +20,277 @@ import com.austinauyeung.nyuma.c9.grid.control.GridActionHandler
 import com.austinauyeung.nyuma.c9.grid.control.GridStateManager
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
-/**
- * Manages grid cursor and standard cursor modes.
- */
+/** All button routing, mode changes and overlay state transitions run on the service main scope. */
 class CoreManager(
     private val service: AccessibilityService,
     private val settingsFlow: StateFlow<OverlaySettings>,
     private val orientationHandler: OrientationHandler,
-    private val backgroundScope: CoroutineScope,
-    private val keysPressed: MutableStateFlow<Int>,
-    private val layoutApplied: SharedFlow<Unit>
+    private val mainScope: CoroutineScope,
+    private val applyTouch: suspend (Boolean) -> Boolean,
 ) {
     private lateinit var gestureManager: GestureManager
-    lateinit var cursorStateManager: CursorStateManager
-    private lateinit var cursorActionHandler: CursorActionHandler
-    lateinit var gridStateManager: GridStateManager
-    private lateinit var gridActionHandler: GridActionHandler
-    lateinit var modeCoordinator: ModeCoordinator
+    private lateinit var cursorActions: CursorActionHandler
+    private lateinit var gridActions: GridActionHandler
     private lateinit var notificationManager: NotificationManager
+    private lateinit var input: InputQueue
+    private val buttons = ButtonRouting()
+    private var activation: Job? = null
+    private var activationMode: OverlayMode? = null
+    private var displayObserver: Job? = null
+    private var notificationObserver: Job? = null
+    private var installedStrategy = false
+    private var closed = false
 
-    private val screenDimensionsFlow = orientationHandler.screenDimensions
-
-    data class ChannelMessage(
-        val event: KeyEvent,
-        val handler: suspend (KeyEvent) -> Unit
-    )
-
-    private val channel = Channel<ChannelMessage>(Channel.UNLIMITED)
-    init {
-        backgroundScope.launch(Dispatchers.Default) {
-            for (msg in channel) {
-                processMessage(msg)
-            }
-        }
-    }
-    private suspend fun processMessage(msg: ChannelMessage) = coroutineScope {
-        val settings = settingsFlow.value
-
-        if (msg.event.action == KeyEvent.ACTION_DOWN) {
-            keysPressed.value += 1
-            if (keysPressed.value == 1 && settings.disableTouchscreen) {
-                layoutApplied.first()
-            }
-        }
-
-        msg.handler(msg.event)
-
-        if (msg.event.action == KeyEvent.ACTION_UP) {
-            keysPressed.value -= 1
-            if (keysPressed.value == 0 && settings.disableTouchscreen) {
-                layoutApplied.first()
-            }
-        }
-    }
+    val modeCoordinator = ModeCoordinator()
+    private val dimensions = orientationHandler.screenDimensions
+    val cursorStateManager = CursorStateManager(settingsFlow, dimensions)
+    lateinit var gridStateManager: GridStateManager
+        private set
 
     fun initialize() {
         try {
-            Logger.i("Initializing CoreManager")
-
-            modeCoordinator = ModeCoordinator()
             notificationManager = NotificationManager(service)
-
-            val defaultStrategy = DefaultGestureStrategy(service, settingsFlow)
-            val shizukuStrategy = ShizukuGestureStrategy(
-                settingsFlow = settingsFlow
-            )
-            C9.getInstance().setShizukuGestureStrategy(shizukuStrategy)
-
+            val shizuku = ShizukuGestureStrategy()
+            C9.getInstance().setShizukuGestureStrategy(shizuku)
+            installedStrategy = true
             gestureManager = GestureManager(
-                defaultStrategy,
-                shizukuStrategy,
-                settingsFlow,
-                screenDimensionsFlow,
-                backgroundScope
+                DefaultGestureStrategy(service), shizuku, settingsFlow, dimensions, mainScope,
+                touchSlopPx = ViewConfiguration.get(service).scaledTouchSlop,
+                onBackendChanged = { backend -> Logger.d { "Gesture backend: $backend" } },
             )
-
-            // Grid components
-            gridStateManager = GridStateManager(
-                gestureManager,
-                settingsFlow,
-                screenDimensionsFlow
+            gridStateManager = GridStateManager(gestureManager, settingsFlow, dimensions) {
+                modeCoordinator.deactivate(OverlayMode.GRID, fromAutoHide = false)
+                interruptInput()
+            }
+            gridActions = GridActionHandler(
+                gridStateManager, gestureManager, settingsFlow, mainScope, orientationHandler::getCurrentOrientation
             )
-            gridActionHandler = GridActionHandler(
-                gridStateManager,
-                gestureManager,
-                settingsFlow,
-                backgroundScope,
-                modeCoordinator,
-                { orientationHandler.getCurrentOrientation() }
+            cursorActions = CursorActionHandler(
+                cursorStateManager, gestureManager, settingsFlow, mainScope,
+                orientationHandler::getCurrentOrientation, dimensions
             )
+            input = InputQueue(mainScope, applyTouch, ::processButton) { error ->
+                Logger.e("Could not process button, clearing active input", error)
+                interruptInput()
+            }
 
-            // Cursor components
-            cursorStateManager = CursorStateManager(
-                settingsFlow,
-                screenDimensionsFlow
-            )
-            cursorActionHandler = CursorActionHandler(
-                cursorStateManager,
-                gestureManager,
-                settingsFlow,
-                backgroundScope,
-                modeCoordinator,
-                { orientationHandler.getCurrentOrientation() },
-                screenDimensionsFlow
-            )
+            displayObserver = combine(dimensions, orientationHandler.currentOrientation) { size, rotation ->
+                size to rotation
+            }.drop(1).onEach { (size, _) -> onDisplayChanged(size) }.launchIn(mainScope)
 
-            // Listen for orientation changes
-            orientationHandler.screenDimensions
-                .onEach { newDimensions ->
-                    onScreenDimensionsChanged(newDimensions)
-                }
-                .launchIn(backgroundScope)
-
-            // Listen for mode changes to update notification
-            modeCoordinator.activeMode
-                .onEach { mode ->
-                    updateNotification(mode)
-                }
-                .launchIn(backgroundScope)
-
-            settingsFlow
-                .onEach {
-                    updateNotification(modeCoordinator.activeMode.value)
-                }
-                .launchIn(backgroundScope)
+            notificationObserver = combine(
+                modeCoordinator.activeMode, settingsFlow.map { it.showNotification }.distinctUntilChanged()
+            ) { mode, enabled -> if (enabled) mode else OverlayMode.OFF }
+                .distinctUntilChanged()
+                .onEach { updateNotification(it) }
+                .launchIn(mainScope)
 
             Logger.i("CoreManager initialization complete")
-        } catch (e: Exception) {
-            Logger.e("Error initializing CoreManager", e)
-            throw e
+        } catch (error: Exception) {
+            cleanup()
+            throw error
         }
     }
 
-    private fun onScreenDimensionsChanged(newDimensions: ScreenDimensions) {
-        try {
-            if (gridStateManager.isGridVisible()) {
-                gridStateManager.resetToMainGrid(force = true)
-            }
-
-            if (cursorStateManager.isCursorVisible()) {
-                val (centerX, centerY) = newDimensions.center()
-                cursorStateManager.updatePosition(Offset(centerX, centerY))
-            }
-        } catch (e: Exception) {
-            Logger.e("Error handling screen dimensions change", e)
+    private fun onDisplayChanged(size: ScreenDimensions) {
+        interruptInput()
+        if (gridStateManager.isGridVisible()) gridStateManager.resetToMainGrid(force = true)
+        if (cursorStateManager.isCursorVisible()) {
+            val (centerX, centerY) = size.center()
+            cursorStateManager.updatePosition(Offset(centerX, centerY))
         }
     }
 
     fun activateGridMode(keymapToggle: Boolean = false): Boolean {
-        try {
-            if ((!gridStateManager.isGridVisible() || keymapToggle) && modeCoordinator.requestActivation(
-                    ModeCoordinator.OverlayMode.GRID
-                )) {
-                gridStateManager.toggleGridVisibility()
-                return gridStateManager.isGridVisible()
-            }
-            return false
-        } catch (e: Exception) {
-            Logger.e("Error activating grid mode", e)
-            return false
-        }
-    }
-
-    fun resetGrid(): Boolean {
-        try {
-            if (modeCoordinator.activeMode.value == ModeCoordinator.OverlayMode.GRID) {
-                gridStateManager.resetToMainGrid()
-                return true
-            }
-            return false
-        } catch (e: Exception) {
-            Logger.e("Error resetting grid mode", e)
-            return false
-        }
+        if (closed || (gridStateManager.isGridVisible() && !keymapToggle)) return false
+        if (!modeCoordinator.requestActivation(OverlayMode.GRID)) return false
+        if (gridStateManager.isGridVisible()) interruptInput()
+        gridStateManager.toggleGridVisibility()
+        return gridStateManager.isGridVisible()
     }
 
     fun activateCursorMode(keymapToggle: Boolean = false): Boolean {
-        try {
-            if ((!cursorStateManager.isCursorVisible() || keymapToggle) && modeCoordinator.requestActivation(
-                    ModeCoordinator.OverlayMode.CURSOR
-                )) {
-                cursorStateManager.toggleCursorVisibility()
-                return cursorStateManager.isCursorVisible()
-            }
-            return false
-        } catch (e: Exception) {
-            Logger.e("Error activating cursor mode", e)
-            return false
-        }
+        if (closed || (cursorStateManager.isCursorVisible() && !keymapToggle)) return false
+        if (!modeCoordinator.requestActivation(OverlayMode.CURSOR)) return false
+        if (cursorStateManager.isCursorVisible()) interruptInput()
+        cursorStateManager.toggleCursorVisibility()
+        return cursorStateManager.isCursorVisible()
     }
 
-    fun toggleCursorScroll(): Boolean {
-        try {
-            if (modeCoordinator.activeMode.value == ModeCoordinator.OverlayMode.CURSOR) {
-                cursorStateManager.toggleScrollMode()
-                return true
-            }
-            return false
-        } catch (e: Exception) {
-            Logger.e("Error toggling cursor scroll", e)
-            return false
-        }
+    fun resetGrid(): Boolean {
+        if (closed || !gridStateManager.isGridVisible()) return false
+        gridStateManager.resetToMainGrid()
+        return true
     }
+
+    fun toggleCursorScroll(): Boolean =
+        !closed && cursorStateManager.isCursorVisible() && cursorStateManager.toggleScrollMode()
 
     fun handleKeyEvent(event: KeyEvent?): Boolean {
-        Logger.d("Key event: $event")
-        val settings = settingsFlow.value
+        if (closed || event == null || !::input.isInitialized) return false
+        val down = event.action == KeyEvent.ACTION_DOWN
+        if (!down && event.action != KeyEvent.ACTION_UP) return false
 
         try {
-            // Check grid mode first
-            val gridHandled = gridActionHandler.handleKeyEvent(event, channel)
-            val cursorHandled = if (!gridHandled) cursorActionHandler.handleKeyEvent(event, channel) else false
-            val eventHandled = gridHandled || cursorHandled
-
-            if (settings.allowPassthrough) {
-                Logger.d("Allowing key event to pass through")
-            }
-
-            return !settings.allowPassthrough && eventHandled
-        } catch (e: Exception) {
-            Logger.e("Error processing key event", e)
+            Logger.d { "Key event: $event" }
+            val key = PhysicalButton(event.deviceId, event.keyCode)
+            // Android uptime excludes queue and overlay latency from a completed hold.
+            val timeMs = if (down) event.downTime else event.eventTime
+            val repeating = event.repeatCount > 0
+            if (buttons.isInterrupted(key, event.downTime, down, repeating, event.isCanceled)) interruptInput()
+            val mode = modeCoordinator.activeMode.value
+            val settings = settingsFlow.value
+            if (mode == OverlayMode.CURSOR) cursorStateManager.updateClickable(false)
+            return buttons.handle(
+                key, event.downTime, down, repeating, mode, settings.allowPassthrough,
+                resolve = {
+                    resolveButton(
+                        key.code, mode, settings, cursorStateManager.isInScrollMode(),
+                        orientationHandler.getCurrentOrientation()
+                    )
+                },
+                dispatch = { action, pressed -> dispatchButton(action, pressed, timeMs) },
+            )
+        } catch (error: Exception) {
+            Logger.e("Error processing key event", error)
+            interruptInput()
             return false
         }
     }
 
-    private fun updateNotification(mode: ModeCoordinator.OverlayMode) {
-        val settings = settingsFlow.value
-
-        try {
-            if (settings.showNotification) {
-                when (mode) {
-                    ModeCoordinator.OverlayMode.OFF -> {
-                        notificationManager.hideNotification()
-                    }
-
-                    else -> {
-                        notificationManager.showNotification(mode)
-                    }
+    private fun dispatchButton(action: ButtonAction, down: Boolean, timeMs: Long): Boolean {
+        if (action !is ButtonAction.Activate) return input.enqueue(action, down, timeMs)
+        // Activation never changes touch flags. Its timer starts inside the callback, even
+        // when the activating DOWN is allowed through to the foreground application.
+        if (down) {
+            activation?.cancel()
+            gridActions.cancelContinuousGesture()
+            cursorActions.cancelContinuousGesture()
+            activationMode = action.mode
+            activation = mainScope.launch {
+                delay(action.duration)
+                when (action.mode) {
+                    OverlayMode.GRID -> activateGridMode(keymapToggle = true)
+                    OverlayMode.CURSOR -> activateCursorMode(keymapToggle = true)
+                    else -> Unit
                 }
-            } else {
-                notificationManager.hideNotification()
             }
-        } catch (e: Exception) {
-            Logger.e("Error updating notification", e)
+        } else if (activationMode == action.mode) {
+            val shortPress = activation?.isActive == true
+            cancelActivation()
+            if (shortPress) {
+                when (action.mode) {
+                    OverlayMode.GRID -> resetGrid()
+                    OverlayMode.CURSOR -> toggleCursorScroll()
+                    else -> Unit
+                }
+            }
+        }
+        return true
+    }
+
+    private fun cancelActivation() {
+        activation?.cancel()
+        activation = null
+        activationMode = null
+    }
+
+    private suspend fun processButton(action: ButtonAction, down: Boolean, timeMs: Long) {
+        when (modeCoordinator.activeMode.value) {
+            OverlayMode.GRID -> gridActions.handle(action, down, timeMs)
+            OverlayMode.CURSOR -> cursorActions.handle(action, down, timeMs)
+            else -> Unit
         }
     }
 
-    // Invoked when setting activation key
-    fun forceHideAllOverlays(fromAutoHide: Boolean) {
-        Logger.d("Force hiding all overlays")
-
-        try {
-            if (gridStateManager.isGridVisible()) {
-                gridStateManager.hideGrid()
-            }
-
-            if (cursorStateManager.isCursorVisible()) {
-                cursorStateManager.hideCursor()
-            }
-
-            modeCoordinator.deactivate(ModeCoordinator.OverlayMode.GRID, fromAutoHide)
-            modeCoordinator.deactivate(ModeCoordinator.OverlayMode.CURSOR, fromAutoHide)
-
-            gridActionHandler.cleanup()
-            cursorActionHandler.cleanup()
-        } catch (e: Exception) {
-            Logger.e("Error force hiding overlays", e)
+    fun refreshNotification() {
+        if (!closed && ::notificationManager.isInitialized) {
+            updateNotification(if (settingsFlow.value.showNotification) modeCoordinator.activeMode.value else OverlayMode.OFF)
         }
+    }
+
+    private fun updateNotification(mode: OverlayMode) {
+        if (mode == OverlayMode.OFF) notificationManager.hideNotification()
+        else notificationManager.showNotification(mode)
+    }
+
+    /** Apply an entry/restore action without toggling an already active cursor. */
+    internal fun applyCursorMode(target: OverlayMode) {
+        val active = modeCoordinator.activeMode.value
+        if (closed || active == target) return
+
+        if (target == OverlayMode.OFF) {
+            cursorStateManager.setLastCursorPosition(null)
+        } else if (active == OverlayMode.CURSOR) {
+            cursorStateManager.setLastCursorPosition(cursorStateManager.cursorState.value?.position)
+        }
+
+        val autoHidden = target == OverlayMode.AUTOHIDDEN
+        if (active == OverlayMode.CURSOR || active == OverlayMode.GRID) {
+            // Release held buttons and pending gestures before switching overlays.
+            forceHideAllOverlays(autoHidden)
+        } else if (target == OverlayMode.OFF || autoHidden) {
+            // A different app may take focus while the keyboard or keyguard is up.
+            modeCoordinator.deactivate(active, autoHidden)
+        }
+        when (target) {
+            OverlayMode.CURSOR -> activateCursorMode()
+            OverlayMode.GRID -> activateGridMode()
+            else -> Unit
+        }
+    }
+
+    fun forceHideAllOverlays(fromAutoHide: Boolean) {
+        if (closed) return
+        interruptInput()
+        gridStateManager.hideGrid()
+        cursorStateManager.hideCursor()
+        modeCoordinator.deactivate(OverlayMode.GRID, fromAutoHide)
+        modeCoordinator.deactivate(OverlayMode.CURSOR, fromAutoHide)
     }
 
     fun updateGestureVisualization(showGestures: Boolean) {
         gestureManager.updateGestureVisibility(showGestures)
     }
 
-    fun getGesturePaths(): StateFlow<List<GesturePath>> {
-        return gestureManager.gesturePaths
+    internal val pendingSwipe get() = gestureManager.pendingSwipe
+
+    fun getGesturePaths(): StateFlow<List<GesturePath>> = gestureManager.gesturePaths
+
+    fun interruptInput() {
+        if (closed) return
+        if (::input.isInitialized) input.interrupt()
+        resetHolds()
+    }
+
+    private fun resetHolds() {
+        buttons.interrupt()
+        cancelActivation()
+        if (::gestureManager.isInitialized) gestureManager.cancelActiveGestures()
+        if (::gridActions.isInitialized) gridActions.cleanup()
+        if (::cursorActions.isInitialized) cursorActions.cleanup()
     }
 
     fun cleanup() {
-        gridActionHandler.cleanup()
-        cursorActionHandler.cleanup()
-        gestureManager.cleanup()
+        if (closed) return
+        closed = true
+        displayObserver?.cancel()
+        notificationObserver?.cancel()
+        if (::input.isInitialized) input.close()
+        resetHolds()
+        if (::gestureManager.isInitialized) gestureManager.cleanup()
+        if (installedStrategy) C9.getInstance().setShizukuGestureStrategy(null)
+        if (::notificationManager.isInitialized) notificationManager.cleanup()
     }
 }

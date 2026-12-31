@@ -1,8 +1,13 @@
 package com.austinauyeung.nyuma.c9.grid.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -22,10 +27,19 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toColorInt
 import com.austinauyeung.nyuma.c9.core.constants.GridConstants
+import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
 import com.austinauyeung.nyuma.c9.core.util.OrientationUtil
+import com.austinauyeung.nyuma.c9.cursor.domain.CursorState
+import com.austinauyeung.nyuma.c9.cursor.ui.CursorOverlay
 import com.austinauyeung.nyuma.c9.grid.domain.Grid
 import com.austinauyeung.nyuma.c9.grid.domain.GridLineVisibility
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
+
+internal fun GridLineVisibility.showInternalLines(level: Int, levels: Int): Boolean = when (this) {
+    GridLineVisibility.SHOW_ALL -> true
+    GridLineVisibility.FINAL_LEVEL_ONLY -> level == levels - 1
+    GridLineVisibility.HIDE_ALL -> false
+}
 
 /**
  * Renders the grid cursor overlay.
@@ -33,6 +47,7 @@ import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
 @Composable
 fun GridOverlay(
     grid: Grid,
+    dimensions: ScreenDimensions,
     settings: OverlaySettings,
     orientation: OrientationUtil.Orientation = OrientationUtil.Orientation.PORTRAIT,
     useRotatedNumbers: Boolean = false
@@ -46,17 +61,27 @@ fun GridOverlay(
         cellHeight
     ) * (settings.gridCursorFontSize / 10f) / density.density).sp
 
-    val textStyle = TextStyle(
-        color = Color("#${settings.gridCursorNumbersHex}".toColorInt()),
-        fontWeight = FontWeight.W300,
-        fontSize = fontSize,
-    )
-
-    val shouldShowGridLines = when (settings.gridLineVisibility) {
-        GridLineVisibility.SHOW_ALL -> true
-        GridLineVisibility.FINAL_LEVEL_ONLY -> grid.level == GridConstants.MAX_LEVELS
-        GridLineVisibility.HIDE_ALL -> false
+    val textStyle = remember(settings.gridCursorNumbersHex, fontSize) {
+        TextStyle(
+            color = Color("#${settings.gridCursorNumbersHex}".toColorInt()),
+            fontWeight = FontWeight.W300,
+            fontSize = fontSize,
+        )
     }
+    val backgroundColor = remember(settings.gridCursorBackgroundHex) {
+        Color("#${settings.gridCursorBackgroundHex}".toColorInt())
+    }
+    val lineColor = remember(settings.gridCursorLinesHex) {
+        Color("#${settings.gridCursorLinesHex}".toColorInt())
+    }
+    val perimeter = remember(settings.gridCursorLineWidth) {
+        Stroke(width = settings.gridCursorLineWidth.toFloat())
+    }
+    val clearPaint = if (settings.keepCurrentGridTransparent) {
+        remember { Paint().apply { blendMode = BlendMode.Clear } }
+    } else null
+
+    val shouldShowGridLines = settings.gridLineVisibility.showInternalLines(grid.level, settings.gridLevels)
 
     val gridNumbers = remember(orientation, useRotatedNumbers) {
         if (useRotatedNumbers) {
@@ -71,32 +96,30 @@ fun GridOverlay(
             .fillMaxSize(),
     ) {
         drawRect(
-            color = Color("#${settings.gridCursorBackgroundHex}".toColorInt()),
+            color = backgroundColor,
             size = size,
         )
 
         // Keep current grid transparent
-        if (settings.keepCurrentGridTransparent) {
+        if (clearPaint != null) {
             drawIntoCanvas { canvas ->
-                val paint = Paint().apply {
-                    blendMode = BlendMode.Clear
-                }
-
                 canvas.drawRect(
                     grid.x,
                     grid.y,
                     grid.x + grid.width,
                     grid.y + grid.height,
-                    paint
+                    clearPaint
                 )
             }
         }
 
-        if (!settings.hideNumbers) {
+        if (!settings.hideNumbers && !settings.showGridPointer) {
             for (row in 0 until GridConstants.DIMENSION) {
                 for (col in 0 until GridConstants.DIMENSION) {
                     drawCell(
                         grid = grid,
+                        cellWidth = cellWidth,
+                        cellHeight = cellHeight,
                         row = row,
                         col = col,
                         textMeasurer = textMeasurer,
@@ -108,31 +131,55 @@ fun GridOverlay(
         }
 
         drawRect(
-            color = Color("#${settings.gridCursorLinesHex}".toColorInt()),
+            color = lineColor,
             topLeft = Offset(grid.x, grid.y),
             size = Size(grid.width, grid.height),
-            style = Stroke(width = settings.gridCursorLineWidth.toFloat()),
+            style = perimeter,
         )
 
         if (shouldShowGridLines) {
             drawGridLines(
                 grid = grid,
-                gridBorderColor = Color("#${settings.gridCursorLinesHex}".toColorInt()),
-                gridStrokeWidth = settings.gridCursorLineWidth.toFloat() * 6,
+                gridBorderColor = lineColor,
+                gridStrokeWidth = perimeter.width * 6,
             )
         }
     }
+    if (settings.showGridPointer) {
+        // A rotation or viewport change starts a new coordinate space.
+        key(dimensions, orientation) { GridPointer(grid, dimensions, settings) }
+    }
+}
+
+@Composable
+private fun GridPointer(grid: Grid, dimensions: ScreenDimensions, settings: OverlaySettings) {
+    val target = grid.getBounds().center
+    val position = remember { Animatable(target, Offset.VectorConverter) }
+    // The last digit selects a tap point, not another grid. Show it on the first frame,
+    // even if the slide into this level is still in progress.
+    if (grid.finalPointer == null) {
+        LaunchedEffect(grid) {
+            if (grid.level == 0) position.snapTo(target)
+            else position.animateTo(target, tween(durationMillis = 120))
+        }
+    }
+    CursorOverlay(
+        cursorState = CursorState(position = grid.finalPointer ?: position.value),
+        dimensions = dimensions,
+        settings = settings,
+    )
 }
 
 private fun DrawScope.drawCell(
     grid: Grid,
-    row: Int, col: Int,
+    cellWidth: Float,
+    cellHeight: Float,
+    row: Int,
+    col: Int,
     textMeasurer: TextMeasurer,
     textStyle: TextStyle,
     gridNumbers: Array<Array<Int>>,
 ) {
-    val (cellWidth, cellHeight) = grid.getCellSize()
-
     val left = grid.x + (col * cellWidth)
     val top = grid.y + (row * cellHeight)
 

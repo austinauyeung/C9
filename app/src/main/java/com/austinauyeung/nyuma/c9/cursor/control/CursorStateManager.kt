@@ -9,7 +9,6 @@ import com.austinauyeung.nyuma.c9.core.domain.ScreenEdgeBehavior
 import com.austinauyeung.nyuma.c9.core.logs.Logger
 import com.austinauyeung.nyuma.c9.core.util.AccelerationUtil.cubicBezier
 import com.austinauyeung.nyuma.c9.core.util.AccelerationUtil.normalizeValue
-import com.austinauyeung.nyuma.c9.cursor.domain.ControlScheme
 import com.austinauyeung.nyuma.c9.cursor.domain.CursorDirection
 import com.austinauyeung.nyuma.c9.cursor.domain.CursorState
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
@@ -42,7 +41,7 @@ class CursorStateManager(
     // Only applies to toggle schema
     fun toggleScrollMode(): Boolean {
         val settings = settingsFlow.value
-        if (settings.controlScheme !in setOf(ControlScheme.DPAD_TOGGLE, ControlScheme.NUMPAD_TOGGLE) || !isCursorVisible()) {
+        if (!settings.controlScheme.isToggle || !isCursorVisible()) {
             return false
         }
 
@@ -65,16 +64,11 @@ class CursorStateManager(
         val (centerX, centerY) = dimensions.center()
 
         // If manually activated in text field, still restore at last position
-        val position = if (_lastCursorPosition != null) {
-            _lastCursorPosition!!
-        } else {
-            Offset(centerX, centerY)
-        }
+        val position = _lastCursorPosition ?: Offset(centerX, centerY)
         _lastCursorPosition = null
 
         val newCursor = CursorState(
             position = position,
-            isVisible = true,
             inScrollMode = false
         )
 
@@ -93,13 +87,14 @@ class CursorStateManager(
         return _cursorState.value
     }
 
-    fun setLastCursorPosition (pos: Offset?) {
+    fun setLastCursorPosition(pos: Offset?) {
         _lastCursorPosition = pos
     }
 
     fun updateClickable(clickable: Boolean) {
         _cursorState.update { currentState ->
-            currentState?.copy(clickable = clickable)
+            if (currentState == null || currentState.clickable == clickable) currentState
+            else currentState.copy(clickable = clickable)
         }
     }
 
@@ -142,9 +137,7 @@ class CursorStateManager(
         return frameSpeed
     }
 
-    fun calculateMovement(direction: CursorDirection, timeHeld: Long): Offset {
-        val frameSpeed = calculateFrameSpeed(timeHeld)
-
+    fun calculateMovement(direction: CursorDirection, frameSpeed: Float): Offset {
         return when (direction) {
             CursorDirection.UP -> Offset(0f, -frameSpeed)
             CursorDirection.DOWN -> Offset(0f, frameSpeed)
@@ -178,8 +171,16 @@ class CursorStateManager(
                 )
             }
 
-            else -> dimensions.constrainToBounds(newX, newY).let { (x, y) -> Offset(x, y) }
+            else -> dimensions.clampedOffset(newX, newY)
         }
+    }
+
+    internal fun activeEdge(directions: Set<CursorDirection>, position: Offset): ScreenEdge {
+        for (direction in directions) {
+            val edge = checkEdge(direction, position)
+            if (edge != ScreenEdge.NONE) return edge
+        }
+        return ScreenEdge.NONE
     }
 
     fun checkEdge(direction: CursorDirection, position: Offset): ScreenEdge {

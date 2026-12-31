@@ -4,9 +4,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -18,6 +19,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.core.graphics.toColorInt
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
@@ -31,6 +33,7 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -40,113 +43,69 @@ import kotlin.math.sqrt
 @Composable
 fun CursorOverlay(
     cursorState: CursorState,
-    settings: OverlaySettings? = null,
+    dimensions: ScreenDimensions,
     modifier: Modifier = Modifier,
-    dimensions: ScreenDimensions
+    settings: OverlaySettings? = null
 ) {
-    var cursorSize = settings?.cursorSize?.toFloat() ?: CursorConstants.DEFAULT_SIZE.toFloat()
-    cursorSize *= CursorConstants.SIZE_MULTIPLIER * dimensions.getScreenScaleFactor()
-    val opacity = CursorConstants.OPACITY
-    val cursorColor = settings?.standardCursorHex?.let {
+    val baseSize = settings?.cursorSize?.toFloat() ?: CursorConstants.DEFAULT_SIZE.toFloat()
+    val cursorSize = baseSize * (CursorConstants.SIZE_MULTIPLIER * dimensions.getScreenScaleFactor())
+    val hex = settings?.standardCursorHex
+    val cursorColor = remember(hex) {
         try {
-            Color("#$it".toColorInt())
+            if (hex == null) Color.White else Color("#$hex".toColorInt())
         } catch (e: Exception) {
             Color.White
         }
-    } ?: Color.White
-    val matchBorder = settings?.standardCursorMatchBorder ?: false
-
-    val iconImageUri = settings?.cursorImagePath?.takeIf {
-        it.isNotEmpty() && File(it).exists()
-    }
-    val clickableImageUri = settings?.clickableImagePath?.takeIf {
-        it.isNotEmpty() && File(it).exists()
-    }
-    val scrollToggleIconImageUri = settings?.scrollToggleImagePath?.takeIf {
-        it.isNotEmpty() && File(it).exists()
     }
 
-//    var customImageLoaded by remember { mutableStateOf(false) }
     val position = cursorState.position
-    val density = LocalDensity.current
-    val context = LocalContext.current
-
     val isClickable = cursorState.clickable && settings?.checkClickable == true
+    val custom = settings?.takeIf { it.useCustomCursorIcon }
+    val scroll = if (cursorState.inScrollMode) custom?.scrollToggleImagePath.existingPath() else null
+    val clickable = if (scroll == null && isClickable) custom?.clickableImagePath.existingPath() else null
+    val base = if (scroll == null && clickable == null) custom?.cursorImagePath.existingPath() else null
+    val showScrollBorder = cursorState.inScrollMode && scroll == null
 
-    Box(modifier = modifier
-        .fillMaxSize()
-        .border(
-            width = if (cursorState.inScrollMode) 2.dp else 0.dp,
-            color = cursorColor.copy(alpha = if (cursorState.inScrollMode && (settings?.useCustomCursorIcon != true || scrollToggleIconImageUri == null)) 1f else 0f),
-        )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .border(
+                width = if (cursorState.inScrollMode) 2.dp else 0.dp,
+                color = cursorColor.copy(alpha = if (showScrollBorder) 1f else 0f),
+            )
     ) {
-        val showScrollToggleIcon = (settings?.useCustomCursorIcon == true) && (cursorState.inScrollMode) && (scrollToggleIconImageUri != null)
-        val showClickableIcon = !showScrollToggleIcon && (settings?.useCustomCursorIcon == true) && (isClickable) && (clickableImageUri != null)
-        val showBaseCustomIcon = !showScrollToggleIcon && !showClickableIcon && (settings?.useCustomCursorIcon == true) && (iconImageUri != null)
-
         when {
-            showScrollToggleIcon -> {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(scrollToggleIconImageUri)
-                        .build(),
-                    contentDescription = "Custom Scroll Toggle Cursor Icon",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(cursorSize.dp)
-                        .offset(
-                            x = with(density) { position.x.toDp() } - if (settings?.scrollToggleImageAlignment == IconAlignment.CENTER) (cursorSize/2).dp else 0.dp,
-                            y = with(density) { position.y.toDp() } - if (settings?.scrollToggleImageAlignment == IconAlignment.CENTER) (cursorSize/2).dp else 0.dp
-                        )
-                )
-            }
-            showClickableIcon -> {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(clickableImageUri)
-                        .build(),
-                    contentDescription = "Custom Clickable Cursor Icon",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(cursorSize.dp)
-                        .offset(
-                            x = with(density) { position.x.toDp() } - if (settings?.clickableImageAlignment == IconAlignment.CENTER) (cursorSize/2).dp else 0.dp,
-                            y = with(density) { position.y.toDp() } - if (settings?.clickableImageAlignment == IconAlignment.CENTER) (cursorSize/2).dp else 0.dp
-                        )
-                )
-            }
-            showBaseCustomIcon -> {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(iconImageUri)
-                        .build(),
-                    contentDescription = "Custom Cursor Icon",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .size(cursorSize.dp)
-                        .offset(
-                            x = with(density) { position.x.toDp() } - if (settings?.cursorImageAlignment == IconAlignment.CENTER) (cursorSize/2).dp else 0.dp,
-                            y = with(density) { position.y.toDp() } - if (settings?.cursorImageAlignment == IconAlignment.CENTER) (cursorSize/2).dp else 0.dp
-                        )
-//                        .border(1.dp, Color.Black)
-//                onSuccess = {
-//                    Logger.d("Successfully loaded custom cursor image")
-//                    customImageLoaded = true
-//                },
-//                onError = {
-//                    Logger.e("Failed to load custom cursor image")
-//                    customImageLoaded = false
-//                }
-                )
-            }
+            scroll != null -> CustomCursorIcon(
+                path = scroll,
+                alignment = custom?.scrollToggleImageAlignment,
+                contentDescription = "Custom Scroll Toggle Cursor Icon",
+                position = position,
+                size = cursorSize,
+            )
+            clickable != null -> CustomCursorIcon(
+                path = clickable,
+                alignment = custom?.clickableImageAlignment,
+                contentDescription = "Custom Clickable Cursor Icon",
+                position = position,
+                size = cursorSize,
+            )
+            base != null -> CustomCursorIcon(
+                path = base,
+                alignment = custom?.cursorImageAlignment,
+                contentDescription = "Custom Cursor Icon",
+                position = position,
+                size = cursorSize,
+            )
             else -> {
+                val outline = remember(cursorSize) { Stroke(width = cursorSize * 0.1f) }
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawDefaultCursor(
                         position = position,
                         cursorSize = cursorSize,
-                        opacity = opacity,
+                        outline = outline,
+                        opacity = CursorConstants.OPACITY,
                         cursorColor = cursorColor,
-                        matchBorder = matchBorder,
+                        matchBorder = settings?.standardCursorMatchBorder ?: false,
                         roundedCorners = settings?.roundedCursorCorners ?: false,
                         isHoldActive = cursorState.isHoldActive,
                         isClickable = isClickable
@@ -157,9 +116,36 @@ fun CursorOverlay(
     }
 }
 
+private fun String?.existingPath(): String? = this?.takeIf { it.isNotEmpty() && File(it).exists() }
+
+@Composable
+private fun CustomCursorIcon(
+    path: String,
+    alignment: IconAlignment?,
+    contentDescription: String,
+    position: Offset,
+    size: Float,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val model = remember(context, path) { ImageRequest.Builder(context).data(path).build() }
+    val inset = if (alignment == IconAlignment.CENTER) size / 2 else 0f
+    AsyncImage(
+        model = model,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Fit,
+        modifier = Modifier
+            .size(with(density) { size.toDp() })
+            .absoluteOffset {
+                IntOffset((position.x - inset).roundToInt(), (position.y - inset).roundToInt())
+            }
+    )
+}
+
 private fun DrawScope.drawDefaultCursor(
     position: Offset,
     cursorSize: Float,
+    outline: Stroke,
     opacity: Float,
     cursorColor: Color,
     matchBorder: Boolean,
@@ -201,7 +187,7 @@ private fun DrawScope.drawDefaultCursor(
     drawPath(
         path = cursorPath,
         color = if (matchBorder) cursorColor else Color.Black,
-        style = Stroke(width = cursorSize * 0.1f),
+        style = outline,
     )
 
     if (isClickable) {
@@ -223,7 +209,7 @@ private fun DrawScope.drawDefaultCursor(
                 forceMoveTo = false
             )
         }
-        drawPath(path, if (matchBorder) cursorColor else Color.Black, style = Stroke(width = cursorSize * 0.1f))
+        drawPath(path, if (matchBorder) cursorColor else Color.Black, style = outline)
     }
 
     // Trace bottom of cursor
@@ -241,7 +227,7 @@ private fun DrawScope.drawDefaultCursor(
         drawPath(
             path = holdPath,
             color = Color.Black,
-            style = Stroke(width = cursorSize * 0.1f)
+            style = outline
         )
     }
 }

@@ -1,0 +1,264 @@
+package com.austinauyeung.nyuma.c9.gesture
+
+import androidx.compose.ui.geometry.Offset
+import com.austinauyeung.nyuma.c9.core.domain.GestureStyle
+import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
+import com.austinauyeung.nyuma.c9.core.domain.ScrollDirection
+import com.austinauyeung.nyuma.c9.core.util.OrientationUtil.Orientation
+import com.austinauyeung.nyuma.c9.gesture.api.FingerPath
+import com.austinauyeung.nyuma.c9.gesture.api.GestureManager
+import com.austinauyeung.nyuma.c9.gesture.api.GestureStrategy
+import com.austinauyeung.nyuma.c9.gesture.api.MotionGesture
+import com.austinauyeung.nyuma.c9.gesture.api.TapSession
+import com.austinauyeung.nyuma.c9.gesture.standard.DispatchResult
+import com.austinauyeung.nyuma.c9.gesture.standard.awaitDispatch
+import com.austinauyeung.nyuma.c9.gesture.util.GestureUtility
+import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GestureDispatchTest {
+    @Test
+    fun refusalCancellationAndTimeoutIgnoreDuplicateAndLateCallbacks() = runBlocking {
+        var accepted = 0
+        val notify = { accepted += 1 }
+        assertEquals(DispatchResult.REFUSED, awaitDispatch(notify) { false })
+        assertEquals(0, accepted)
+        val result = awaitDispatch(notify) { complete ->
+            complete(DispatchResult.CANCELLED)
+            complete(DispatchResult.COMPLETED)
+            true
+        }
+        assertEquals(DispatchResult.CANCELLED, result)
+        lateinit var late: (DispatchResult) -> Unit
+        assertNull(withTimeoutOrNull(100L) { awaitDispatch(notify) { late = it; true } })
+        late(DispatchResult.COMPLETED)
+        assertEquals(2, accepted)
+    }
+
+    @Test
+    fun overlapWaitsForBothRequestsAndUsesTheActualSwipeDuration() = runBlocking {
+        val fixture = Fixture(this)
+        val backend = fixture.standard
+        val manager = fixture.manager
+        fixture.settings.value = fixture.settings.value.copy(scrollDuration = 100, allowOverlappingGestures = true)
+        assertTrue(manager.performScroll(ScrollDirection.UP, startX = 25f, startY = 50f, duration = 500))
+        val scroll = backend.motions.single()
+        assertEquals(500L, scroll.duration)
+        assertEquals(Offset(35f, 70f), scroll.first.start)
+        assertTrue(scroll.timeoutMs > scroll.duration + scroll.pauseMs)
+        assertTrue(manager.performZoom(true, 50f, 50f, Orientation.PORTRAIT))
+        assertFalse(manager.isReady.value)
+        backend.pending[1].complete(true)
+        assertFalse(manager.isReady.value)
+        backend.pending[0].complete(false)
+        assertTrue(manager.isReady.value)
+    }
+
+    @Test
+    fun unsupportedMotionDoesNotBlockImmediateTapAndFailedDownNeverGetsUp() = runBlocking {
+        val fixture = Fixture(this)
+        val manager = fixture.manager
+        fixture.standard.supportsMotion = false
+        assertFalse(manager.performScroll(ScrollDirection.LEFT))
+        assertFalse(manager.performZoom(true, 0f, 0f, Orientation.LANDSCAPE_LEFT))
+        assertTrue(manager.isReady.value)
+        fixture.standard.allowDown = false
+        assertFalse(manager.startTap(1f, 2f))
+        assertFalse(manager.endTap(1f, 2f))
+        assertEquals(listOf("DOWN", "CANCEL"), fixture.standard.events)
+        fixture.standard.allowDown = true
+        assertTrue(manager.startTap(1f, 2f))
+        assertTrue(manager.endTap(1f, 2f))
+        assertTrue(manager.isReady.value)
+    }
+
+    @Test
+    fun holdPinsBackendAndEachStageConvertsLocalCoordinatesOnce() = runBlocking {
+        val fixture = Fixture(this)
+        val manager = fixture.manager
+        manager.updateGestureVisibility(true)
+        assertTrue(manager.startTap(10f, 20f))
+        assertEquals(Offset(10f, 20f), manager.gesturePaths.value.single().currentPosition)
+        fixture.settings.value = fixture.settings.value.copy(enableShizukuIntegration = true)
+        assertTrue(manager.dragTap(10f, 20f, 25f, 35f))
+        assertTrue(manager.endTap(25f, 35f))
+        assertEquals(listOf("DOWN", "MOVE", "UP"), fixture.standard.events)
+        assertEquals(listOf(Offset(20f, 40f), Offset(35f, 55f), Offset(35f, 55f)), fixture.standard.points)
+        assertTrue(fixture.shizuku.events.isEmpty())
+        assertEquals(listOf("Android accessibility (Shizuku disabled)"), fixture.backendChanges)
+        assertTrue(manager.startTap(1f, 2f))
+        assertEquals("Shizuku", fixture.backendChanges.last())
+        manager.cancelActiveGestures()
+        manager.cleanup()
+        assertEquals(listOf("DOWN", "CANCEL"), fixture.shizuku.events)
+        assertFalse(manager.startTap(1f, 2f))
+    }
+
+    @Test
+    fun backendChangesIgnoreProbesBlockedGesturesAndRepeatedDispatches() = runBlocking {
+        val fixture = Fixture(this)
+        val manager = fixture.manager
+        fixture.settings.value = fixture.settings.value.copy(enableShizukuIntegration = true)
+        assertTrue(manager.supportsMotion())
+        assertTrue(fixture.backendChanges.isEmpty())
+
+        assertTrue(manager.performScroll(ScrollDirection.DOWN))
+        fixture.shizuku.pending.single().complete(true)
+        assertTrue(manager.performZoom(true, 50f, 50f, Orientation.PORTRAIT))
+        fixture.shizuku.available = false
+        assertFalse(manager.startTap(1f, 2f))
+        assertFalse(manager.performScroll(ScrollDirection.UP))
+        assertEquals(listOf("Shizuku"), fixture.backendChanges)
+        fixture.shizuku.pending.last().complete(true)
+
+        assertTrue(manager.startTap(1f, 2f))
+        assertTrue(manager.endTap(1f, 2f))
+        fixture.shizuku.available = true
+        assertTrue(manager.performScroll(ScrollDirection.UP))
+        fixture.shizuku.pending.last().complete(true)
+        fixture.settings.value = fixture.settings.value.copy(overrideAndroid7 = true)
+        assertFalse(manager.performScroll(ScrollDirection.DOWN))
+        assertEquals(3, fixture.backendChanges.size)
+        assertTrue(manager.startTap(1f, 2f))
+        assertTrue(manager.endTap(1f, 2f))
+        assertEquals(
+            listOf(
+                "Shizuku",
+                "Android accessibility (Shizuku unavailable)",
+                "Shizuku",
+                "Android accessibility (Android 7 override)",
+            ),
+            fixture.backendChanges,
+        )
+    }
+
+    @Test
+    fun interruptionCancelsInFlightDownAndAnOldSwipeCannotUnlockItsReplacement() = runBlocking {
+        val fixture = Fixture(this)
+        val manager = fixture.manager
+        fixture.standard.stall = true
+        val start = async(start = CoroutineStart.UNDISPATCHED) { manager.startTap(9f, 2f) }
+        manager.cancelActiveGestures()
+        assertFalse(start.await())
+        assertEquals(listOf("DOWN", "CANCEL"), fixture.standard.events)
+
+        assertTrue(manager.performScroll(ScrollDirection.DOWN))
+        manager.cancelActiveGestures()
+        assertTrue(manager.performScroll(ScrollDirection.UP))
+        fixture.standard.pending.first().complete(true)
+        assertFalse(manager.isReady.value)
+        fixture.standard.pending.last().complete(true)
+        assertTrue(manager.isReady.value)
+    }
+
+    @Test
+    fun stalledStageTimesOutAndReleasesTheNextTap() = runBlocking {
+        val fixture = Fixture(this)
+        fixture.standard.stall = true
+        assertFalse(withTimeout(3000) { fixture.manager.startTap(5f, 5f) })
+        assertTrue(fixture.manager.isReady.value)
+        fixture.standard.stall = false
+        assertTrue(fixture.manager.startTap(5f, 5f))
+        assertTrue(fixture.manager.endTap(5f, 5f))
+    }
+
+    @Test
+    fun releaseDuringReadinessWaitSuppressesRepeat() = runBlocking {
+        val fixture = Fixture(this)
+        assertTrue(fixture.manager.performScroll(ScrollDirection.DOWN))
+        var stillHeld = true
+        var calls = 0
+        val job = GestureUtility.launchContinuousGesture(this, fixture.manager, 0, { stillHeld }) {
+            calls++
+            false
+        }
+        yield()
+        stillHeld = false
+        fixture.standard.pending.single().complete(true)
+        job.join()
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun segmentedEndpointsAreExactAndFixedStylesKeepTheSamePause() {
+        val path = FingerPath(Offset(12.67f, 0f), Offset(31f, 132.464f))
+        assertEquals(path.start, path.point(0, 17))
+        assertEquals(path.end, path.point(17, 17))
+        val fixed = MotionGesture(path, null, 500, GestureStyle.FIXED, smooth = true)
+        assertEquals(50L, fixed.pauseMs)
+        assertEquals(50L, fixed.copy(style = GestureStyle.FIXED_2).pauseMs)
+        assertEquals(0L, fixed.copy(style = GestureStyle.INERTIA).pauseMs)
+        assertTrue(fixed.timeoutMs > fixed.copy(smooth = false).timeoutMs)
+    }
+
+    private class Fixture(scope: CoroutineScope) {
+        val standard = Backend()
+        val shizuku = Backend()
+        val backendChanges = mutableListOf<String>()
+        val settings = MutableStateFlow(OverlaySettings(enableShizukuIntegration = false))
+        val manager = GestureManager(
+            standard, shizuku, settings, MutableStateFlow(ScreenDimensions(120, 240, 10, 20)),
+            scope, Dispatchers.Unconfined,
+            onBackendChanged = { backendChanges.add(it) },
+        )
+    }
+
+    private class Backend : GestureStrategy {
+        override var available = true
+        override var supportsMotion = true
+        var allowDown = true
+        var stall = false
+        val events = mutableListOf<String>()
+        val points = mutableListOf<Offset>()
+        val motions = mutableListOf<MotionGesture>()
+        val pending = mutableListOf<CompletableDeferred<Boolean>>()
+
+        override suspend fun performGesture(gesture: MotionGesture, onAccepted: () -> Unit): Boolean {
+            motions.add(gesture)
+            val completion = CompletableDeferred<Boolean>()
+            pending.add(completion)
+            onAccepted()
+            return completion.await()
+        }
+
+        override fun createTap() = object : TapSession {
+            override suspend fun start(point: Offset): Boolean {
+                events.add("DOWN")
+                points.add(point)
+                if (stall) awaitCancellation()
+                return allowDown
+            }
+
+            override suspend fun move(point: Offset): Boolean {
+                events.add("MOVE")
+                points.add(point)
+                return true
+            }
+
+            override suspend fun end(point: Offset): Boolean {
+                events.add("UP")
+                points.add(point)
+                return true
+            }
+
+            override fun cancel() {
+                events.add("CANCEL")
+            }
+        }
+    }
+}

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scroll_hold_title">Scroll Button Behavior</string>
+    <string name="scroll_hold_repeat">Continuous</string>
+    <string name="scroll_hold_repeat_summary">Swipe immediately and repeat while held.</string>
+    <string name="scroll_hold_release">Swipe on release</string>
+    <string name="scroll_hold_release_summary">Hold to adjust swipe distance. Release to scroll.</string>
+    <string name="scroll_hold_limits">Full Hold</string>
+    <string name="scroll_quick_press">Quick Press</string>
+    <string name="scroll_quick_hint">Release within the quick press window to swipe the minimum distance. Hold longer to swipe farther.</string>
+    <string name="scroll_quick_distance">Minimum Swipe Distance</string>
+    <string name="scroll_quick_distance_value">%1$d%% of screen width or height, at least %2$d px</string>
+    <string name="scroll_time_to_edge">Time to Screen Edge</string>
+    <string name="scroll_quick_window">Quick Press Window</string>
+    <string name="scroll_hold_hint">Time to Screen Edge includes the quick press window. The arrow fills when it reaches the edge.</string>
+    <string name="scroll_repeat_hint">For faster repeats, shorten the duration or increase the distance below. Acceleration starts counting from the first repeat.</string>
+    <string name="scroll_edge_hint">These values apply when Screen Edge Behavior is set to Scroll in Standard Cursor.</string>
+</resources>

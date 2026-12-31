@@ -23,6 +23,15 @@ object GestureConstants {
     const val MAX_SCROLL_MULTIPLIER = 1.0f
     const val DEFAULT_SCROLL_MULTIPLIER = 0.3f
     const val USE_NATURAL_SCROLLING = false
+
+    // A quick release uses a small percentage of the swipe axis, independent of repeats.
+    const val MIN_QUICK_SWIPE_PERCENT = 1
+    const val MAX_QUICK_SWIPE_PERCENT = 30
+    const val DEFAULT_QUICK_SWIPE_PERCENT = 3
+    const val MAX_TIME_TO_EDGE_MS = 1000L
+
+    // Leave headroom for rounding touch coordinates to whole pixels.
+    fun minimumSwipePixels(touchSlop: Int) = touchSlop + 2
     const val MIN_SCROLL_DURATION = 100L
     const val MAX_SCROLL_DURATION = 500L
     const val DEFAULT_SCROLL_DURATION = 300L
