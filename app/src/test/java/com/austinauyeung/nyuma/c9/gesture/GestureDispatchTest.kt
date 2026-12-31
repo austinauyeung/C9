@@ -253,6 +253,35 @@ class GestureDispatchTest {
     }
 
     @Test
+    fun legacySamplingKeepsMovementAfterScrollInterceptionForFastSwipes() {
+        val path = FingerPath(Offset(120f, 160f), Offset(120f, 64f))
+        for (style in GestureStyle.entries) {
+            val swipe = MotionGesture(path, null, 100L, style, smooth = false)
+            val motion = checkNotNull(swipe.accessibilityMotion(8))
+            val split = checkNotNull(motion.splitForLegacySampling(8))
+            assertEquals(2, split.size)
+            assertEquals(path.start, split.first().start)
+            assertEquals(split.first().end, split.last().start)
+            assertTrue((split.first().end - path.start).getDistance() > 8f)
+            assertEquals(motion.fingers.single().end, split.last().end)
+            assertEquals(path.end, motion.release?.end ?: split.last().end)
+        }
+    }
+
+    @Test
+    fun legacySamplingSplitsOnlyWhenNecessaryAndKeepsBothSegmentsMoving() {
+        val path = FingerPath(Offset(120f, 160f), Offset(120f, 150f))
+        val swipe = MotionGesture(path, null, 300L, GestureStyle.FIXED, smooth = true)
+        val split = checkNotNull(swipe.accessibilityMotion(8)?.splitForLegacySampling(8))
+        assertEquals(Offset(120f, 151f), split.first().end)
+        assertEquals(path.end, split.last().end)
+        assertNull(swipe.copy(style = GestureStyle.FIXED_2).accessibilityMotion(8)?.splitForLegacySampling(8))
+        val longer = path.copy(end = Offset(120f, 144f))
+        assertNull(swipe.copy(first = longer).accessibilityMotion(8)?.splitForLegacySampling(8))
+        assertNull(swipe.copy(second = longer).accessibilityMotion(8)?.splitForLegacySampling(8))
+    }
+
+    @Test
     fun smoothingNeverSplitsAShortSwipeIntoStationaryContinuations() {
         for (style in GestureStyle.entries) {
             val tiny = FingerPath(Offset(160f, 240f), Offset(160f, 225.6f))

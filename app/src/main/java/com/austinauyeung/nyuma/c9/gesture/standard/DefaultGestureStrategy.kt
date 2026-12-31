@@ -19,6 +19,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
 private const val RELEASE_DURATION_MS = 1L
+private const val LEGACY_SAMPLE_MS = 100L
 
 internal class AccessibilityMotion(
     val fingers: List<FingerPath>,
@@ -26,6 +27,23 @@ internal class AccessibilityMotion(
     val release: FingerPath? = null,
     val releaseDelayMs: Long = 0L,
 ) {
+    // Before Android 11, accessibility samples a stroke every 100 ms. If only
+    // the endpoint clears touch slop, a ScrollView can intercept the drag there
+    // and receive no further movement. Leave at least one pixel after interception.
+    fun splitForLegacySampling(touchSlopPx: Int): List<FingerPath>? {
+        val path = fingers.singleOrNull() ?: return null
+        if (moveMs < 2L) return null
+        val travel = path.end - path.start
+        val distance = travel.getDistance()
+        val crossing = touchSlopPx + 1f
+        if (distance < crossing + 1f) return null
+        val lastSample = (moveMs - 1) / LEGACY_SAMPLE_MS * LEGACY_SAMPLE_MS
+        if (distance * lastSample / moveMs >= crossing) return null
+
+        val middle = path.start + travel * maxOf(0.5f, crossing / distance)
+        return listOf(path.copy(end = middle), path.copy(start = middle))
+    }
+
     fun steps(smooth: Boolean, touchSlopPx: Int): Int {
         if (!smooth) return 1
         // Android rounds the points of a continued stroke to pixels. A segment
@@ -82,12 +100,17 @@ class DefaultGestureStrategy(private val service: AccessibilityService) : Gestur
         val slop = touchSlopPx
         val motion = gesture.accessibilityMotion(slop) ?: return false
         val chain = StrokeChain()
-        val steps = motion.steps(gesture.smooth, slop)
+        val normalSteps = motion.steps(gesture.smooth, slop)
+        val split = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && normalSteps == 1) {
+            motion.splitForLegacySampling(slop)
+        } else null
+        val steps = split?.size ?: normalSteps
         return try {
             for (step in 1..steps) {
                 val ok = chain.dispatch(
-                    motion.fingers.map { FingerPath(it.point(step - 1, steps), it.point(step, steps)) },
-                    motion.moveMs / steps,
+                    if (split != null) listOf(split[step - 1])
+                    else motion.fingers.map { FingerPath(it.point(step - 1, steps), it.point(step, steps)) },
+                    if (split != null && step == 2) motion.moveMs - motion.moveMs / 2 else motion.moveMs / steps,
                     more = step < steps || gesture.pauseMs > 0,
                     onAccepted = if (step == 1) onAccepted else null,
                 )
