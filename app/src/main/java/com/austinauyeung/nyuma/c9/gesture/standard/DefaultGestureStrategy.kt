@@ -5,9 +5,11 @@ import android.accessibilityservice.GestureDescription
 import android.accessibilityservice.GestureDescription.StrokeDescription
 import android.graphics.Path
 import android.os.Build
+import android.view.ViewConfiguration
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.geometry.Offset
 import com.austinauyeung.nyuma.c9.core.constants.GestureConstants
+import com.austinauyeung.nyuma.c9.core.domain.GestureStyle
 import com.austinauyeung.nyuma.c9.core.logs.Logger
 import com.austinauyeung.nyuma.c9.gesture.api.FingerPath
 import com.austinauyeung.nyuma.c9.gesture.api.GestureStrategy
@@ -16,9 +18,40 @@ import com.austinauyeung.nyuma.c9.gesture.api.TapSession
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+private const val RELEASE_DURATION_MS = 1L
+
+internal class AccessibilityMotion(
+    val fingers: List<FingerPath>,
+    val moveMs: Long,
+    val release: FingerPath? = null,
+    val releaseDelayMs: Long = 0L,
+)
+
+internal fun MotionGesture.accessibilityMotion(touchSlopPx: Int): AccessibilityMotion? {
+    if (style != GestureStyle.FIXED_2 || second != null) {
+        return AccessibilityMotion(listOfNotNull(first, second), duration)
+    }
+
+    val travel = first.end - first.start
+    val distance = travel.getDistance()
+    // A normal lift after a swipe shorter than touch slop can activate the item under the cursor.
+    if (distance < GestureConstants.minimumSwipePixels(touchSlopPx) || duration <= pauseMs) return null
+
+    // A stationary continuation can leave the app's last velocity intact. Reserve the final pixel
+    // for a fresh motion sample after the pause, then lift at the requested endpoint.
+    val stop = first.end - travel / distance
+    return AccessibilityMotion(
+        fingers = listOf(first.copy(end = stop)),
+        moveMs = duration - pauseMs,
+        release = FingerPath(stop, first.end),
+        releaseDelayMs = pauseMs - RELEASE_DURATION_MS,
+    )
+}
+
 /** Android dispatch cancels any previous gesture. Never continue a displaced stroke. */
 class DefaultGestureStrategy(private val service: AccessibilityService) : GestureStrategy {
     override val supportsMotion: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+    private val touchSlopPx = ViewConfiguration.get(service).scaledTouchSlop
     private val lock = Any()
     private var owner: Any? = null
 
@@ -34,20 +67,26 @@ class DefaultGestureStrategy(private val service: AccessibilityService) : Gestur
 
     override suspend fun performGesture(gesture: MotionGesture, onAccepted: () -> Unit): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val motion = gesture.accessibilityMotion(touchSlopPx) ?: return false
         val chain = StrokeChain()
-        val steps = if (gesture.smooth) GestureConstants.calculateSteps(gesture.duration) else 1
-        val fingers = listOfNotNull(gesture.first, gesture.second)
+        val steps = if (gesture.smooth) GestureConstants.calculateSteps(motion.moveMs) else 1
         return try {
             for (step in 1..steps) {
                 val ok = chain.dispatch(
-                    fingers.map { FingerPath(it.point(step - 1, steps), it.point(step, steps)) },
-                    gesture.duration / steps,
+                    motion.fingers.map { FingerPath(it.point(step - 1, steps), it.point(step, steps)) },
+                    motion.moveMs / steps,
                     more = step < steps || gesture.pauseMs > 0,
                     onAccepted = if (step == 1) onAccepted else null,
                 )
                 if (!ok) return false
             }
-            gesture.pauseMs == 0L || chain.finish(gesture.pauseMs)
+            when {
+                motion.release != null -> chain.dispatch(
+                    listOf(motion.release), RELEASE_DURATION_MS, more = false, startMs = motion.releaseDelayMs,
+                )
+                gesture.pauseMs > 0L -> chain.finish(gesture.pauseMs)
+                else -> true
+            }
         } finally {
             chain.cancel()
         }
@@ -97,15 +136,20 @@ class DefaultGestureStrategy(private val service: AccessibilityService) : Gestur
         private var active = emptyList<Stroke>()
         private var closed = false
 
-        private fun buildStrokes(paths: List<FingerPath>, duration: Long, more: Boolean): List<Stroke> =
+        private fun buildStrokes(
+            paths: List<FingerPath>,
+            duration: Long,
+            more: Boolean,
+            startMs: Long = 0L,
+        ): List<Stroke> =
             paths.mapIndexed { index, finger ->
                 val path = Path().apply {
                     moveTo(finger.start.x, finger.start.y)
                     if (finger.start != finger.end) lineTo(finger.end.x, finger.end.y)
                 }
                 val previous = active.getOrNull(index)?.description
-                val stroke = previous?.continueStroke(path, 0L, duration, more)
-                    ?: StrokeDescription(path, 0L, duration, more)
+                val stroke = previous?.continueStroke(path, startMs, duration, more)
+                    ?: StrokeDescription(path, startMs, duration, more)
                 Stroke(stroke, finger.end)
             }
 
@@ -117,12 +161,13 @@ class DefaultGestureStrategy(private val service: AccessibilityService) : Gestur
             duration: Long,
             more: Boolean,
             onAccepted: (() -> Unit)? = null,
+            startMs: Long = 0L,
         ): Boolean {
             currentCoroutineContext().ensureActive()
             val result = awaitDispatch({ onAccepted?.invoke() }) { finish ->
                 synchronized(lock) {
                     if (closed || (active.isNotEmpty() && owner !== this)) return@synchronized false
-                    val strokes = buildStrokes(paths, duration, more)
+                    val strokes = buildStrokes(paths, duration, more, startMs)
                     if (!submit(buildGesture(strokes), finish)) return@synchronized false
                     active = if (more) strokes else emptyList()
                     owner = if (more) this else null

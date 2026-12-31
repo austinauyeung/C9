@@ -58,7 +58,10 @@ Under `C9 > Scroll Options > Edge Scrolling (Decelerated)`, increase `Edge Scrol
 
 Open `C9 > Common Gesture Options`.
 
-- **Gesture Style** offers `Fixed 1` and `Fixed 2` for controlled gestures, or `Inertia` for a flick that lets the app keep scrolling. `Fixed 2` is available only when Shizuku integration is off.
+- **Gesture Style** controls how swipes and pinches end. Both fixed styles use the same pause for pinch zoom.
+  - `Fixed 1` pauses at the endpoint before lifting.
+  - `Fixed 2` pauses just before the endpoint, then moves the last pixel and lifts. Try it if a page keeps scrolling with `Fixed 1`. It's available when Shizuku integration is off.
+  - `Inertia` lifts immediately for a flick that lets the app keep scrolling.
 - **Gesture Visualization** shows taps, swipes, and zooms, including the arrow while you hold a swipe. Use `Gesture Visualization Size` to resize the markers.
 
 ## Zoom Options

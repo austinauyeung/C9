@@ -11,6 +11,7 @@ import com.austinauyeung.nyuma.c9.gesture.api.GestureStrategy
 import com.austinauyeung.nyuma.c9.gesture.api.MotionGesture
 import com.austinauyeung.nyuma.c9.gesture.api.TapSession
 import com.austinauyeung.nyuma.c9.gesture.standard.DispatchResult
+import com.austinauyeung.nyuma.c9.gesture.standard.accessibilityMotion
 import com.austinauyeung.nyuma.c9.gesture.standard.awaitDispatch
 import com.austinauyeung.nyuma.c9.gesture.util.GestureUtility
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
@@ -195,7 +196,7 @@ class GestureDispatchTest {
     }
 
     @Test
-    fun segmentedEndpointsAreExactAndFixedStylesKeepTheSamePause() {
+    fun segmentedEndpointsAreExactAndFixedStylesRequestTheSamePause() {
         val path = FingerPath(Offset(12.67f, 0f), Offset(31f, 132.464f))
         assertEquals(path.start, path.point(0, 17))
         assertEquals(path.end, path.point(17, 17))
@@ -204,6 +205,51 @@ class GestureDispatchTest {
         assertEquals(50L, fixed.copy(style = GestureStyle.FIXED_2).pauseMs)
         assertEquals(0L, fixed.copy(style = GestureStyle.INERTIA).pauseMs)
         assertTrue(fixed.timeoutMs > fixed.copy(smooth = false).timeoutMs)
+    }
+
+    @Test
+    fun fixed2ReservesTheLastPixelAndPauseWithinTheScrollDuration() {
+        val start = Offset(360.5f, 640.25f)
+        for (end in listOf(Offset(0f, start.y), Offset(719f, start.y), Offset(start.x, 0f), Offset(start.x, 1279f))) {
+            for (duration in listOf(100L, 300L, 500L)) {
+                val swipe = MotionGesture(FingerPath(start, end), null, duration, GestureStyle.FIXED_2, smooth = true)
+                val motion = checkNotNull(swipe.accessibilityMotion(touchSlopPx = 16))
+                val move = motion.fingers.single()
+                val release = checkNotNull(motion.release)
+                assertEquals(start, move.start)
+                assertEquals(move.end, release.start)
+                assertEquals(end, release.end)
+                assertEquals(1f, (end - move.end).getDistance(), 0.001f)
+                assertEquals((end - start).getDistance() - 1f, (move.end - start).getDistance(), 0.001f)
+                assertEquals(49L, motion.releaseDelayMs)
+                assertEquals(duration, motion.moveMs + motion.releaseDelayMs + 1L)
+            }
+        }
+    }
+
+    @Test
+    fun fixed2RequiresEnoughDistanceAndTimeToMoveBeforeRelease() {
+        val path = FingerPath(Offset(100f, 18f), Offset(100f, 0f))
+        val swipe = MotionGesture(path, null, 100L, GestureStyle.FIXED_2, smooth = false)
+        assertEquals(Offset(100f, 1f), swipe.accessibilityMotion(16)?.release?.start)
+        assertNull(swipe.accessibilityMotion(17))
+        assertNull(swipe.copy(first = FingerPath(path.start, path.start)).accessibilityMotion(0))
+        assertNull(swipe.copy(duration = swipe.pauseMs).accessibilityMotion(16))
+    }
+
+    @Test
+    fun fixed1InertiaAndPinchesKeepTheirOriginalPathsAndTiming() {
+        val path = FingerPath(Offset(10f, 20f), Offset(100f, 200f))
+        val fixed = MotionGesture(path, null, 300L, GestureStyle.FIXED, smooth = false)
+        val pinch = fixed.copy(second = FingerPath(path.end, path.start))
+        val flick = fixed.copy(style = GestureStyle.INERTIA)
+        for (gesture in listOf(fixed, flick, pinch, pinch.copy(style = GestureStyle.FIXED_2))) {
+            val motion = checkNotNull(gesture.accessibilityMotion(16))
+            assertEquals(listOfNotNull(gesture.first, gesture.second), motion.fingers)
+            assertEquals(gesture.duration, motion.moveMs)
+            assertNull(motion.release)
+            assertEquals(0L, motion.releaseDelayMs)
+        }
     }
 
     private class Fixture(scope: CoroutineScope) {

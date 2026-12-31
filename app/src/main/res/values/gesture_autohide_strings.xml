@@ -5,8 +5,8 @@
     <string name="gesture_axis_percent">%1$s%% of axis at most</string>
 
     <string name="gesture_style">Gesture Style</string>
-    <string name="gesture_fixed_1_description">Fixed distance, implementation 1</string>
-    <string name="gesture_fixed_2_description">Fixed distance, implementation 2</string>
+    <string name="gesture_fixed_1_description">Pause at the end of the swipe</string>
+    <string name="gesture_fixed_2_description">Try this if pages keep scrolling with Fixed 1</string>
     <string name="gesture_inertia_description">Momentum-based</string>
     <string name="gesture_fixed_1">Fixed 1</string>
     <string name="gesture_fixed_2">Fixed 2</string>
