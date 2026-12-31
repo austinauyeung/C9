@@ -13,7 +13,7 @@ class GridActionHandler(
     private val gridStateManager: GridStateManager,
     private val gestureManager: GestureManager,
     private val settingsFlow: StateFlow<OverlaySettings>,
-    mainScope: CoroutineScope,
+    private val mainScope: CoroutineScope,
     private val orientationProvider: () -> OrientationUtil.Orientation,
 ) {
     private val repeat = GestureRepeater(mainScope, gestureManager, settingsFlow)
@@ -23,6 +23,7 @@ class GridActionHandler(
 
     fun cleanup() {
         repeat.cancel()
+        if (heldCell != null) gridStateManager.clearFinalPointer()
         heldCell = null
         targeted = false
         tapStarted = false
@@ -36,9 +37,11 @@ class GridActionHandler(
                 if (down && heldCell == null) {
                     heldCell = action.number
                     targeted = false
+                    gridStateManager.previewFinalCell(action.number, mainScope)
                 } else if (!down && heldCell == action.number) {
                     heldCell = null
-                    if (!targeted) gridStateManager.handleNumberKey(action.number)
+                    if (targeted) gridStateManager.clearFinalPointer()
+                    else gridStateManager.handleNumberKey(action.number)
                     targeted = false
                 }
             }

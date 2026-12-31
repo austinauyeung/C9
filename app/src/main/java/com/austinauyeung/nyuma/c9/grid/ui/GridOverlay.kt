@@ -155,13 +155,16 @@ fun GridOverlay(
 private fun GridPointer(grid: Grid, dimensions: ScreenDimensions, settings: OverlaySettings) {
     val target = grid.getBounds().center
     val position = remember { Animatable(target, Offset.VectorConverter) }
-    LaunchedEffect(grid) {
-        // A new digit interrupts the current slide. The grid's actual hit target never lags.
-        if (grid.level == 0) position.snapTo(target)
-        else position.animateTo(target, tween(durationMillis = 120))
+    // The last digit selects a tap point, not another grid. Show it on the first frame,
+    // even if the slide into this level is still in progress.
+    if (grid.finalPointer == null) {
+        LaunchedEffect(grid) {
+            if (grid.level == 0) position.snapTo(target)
+            else position.animateTo(target, tween(durationMillis = 120))
+        }
     }
     CursorOverlay(
-        cursorState = CursorState(position = position.value),
+        cursorState = CursorState(position = grid.finalPointer ?: position.value),
         dimensions = dimensions,
         settings = settings,
     )

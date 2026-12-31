@@ -61,10 +61,12 @@ class OverlayManager(
     private var held = false
     private var pending: CompletableDeferred<Boolean>? = null
     private var pendingFrame: Choreographer.FrameCallback? = null
-    private val allowTouch get() = !settingsFlow.value.disableTouchscreen || held
+    private val allowTouch get() = !settingsFlow.value.disableTouchscreen || held ||
+        (coreManager.gridStateManager.showingDismissedGrid && !coreManager.cursorStateManager.isCursorVisible())
 
     fun initialize() {
         coreManager.gridStateManager.gridState.map { it != null }.observeVisibility()
+        coreManager.gridStateManager.displayedGrid.map { it != null }.observeVisibility()
         coreManager.cursorStateManager.cursorState.map { it != null }.observeVisibility()
         var lastCount: Int? = null
         coreManager.getGesturePaths().onEach { paths ->
@@ -88,7 +90,7 @@ class OverlayManager(
 
     fun updateOverlayUI() {
         if (closed) return
-        val show = coreManager.gridStateManager.isGridVisible() ||
+        val show = coreManager.gridStateManager.displayedGrid.value != null ||
             coreManager.cursorStateManager.isCursorVisible() ||
             (settingsFlow.value.showGestureVisualization && coreManager.getGesturePaths().value.isNotEmpty())
         if (!show) {
@@ -188,8 +190,9 @@ class OverlayManager(
                         local.place(dimensions.originX, dimensions.originY)
                     }
                 }) {
-                    val currentGrid by coreManager.gridStateManager.gridState.collectAsState()
-                    currentGrid?.let { activeGrid ->
+                    val currentGrid by coreManager.gridStateManager.displayedGrid.collectAsState()
+                    val currentCursor by coreManager.cursorStateManager.cursorState.collectAsState()
+                    currentGrid?.takeIf { currentCursor == null }?.let { activeGrid ->
                         GridOverlay(
                             grid = activeGrid,
                             dimensions = dimensions,
@@ -199,7 +202,6 @@ class OverlayManager(
                         )
                     }
 
-                    val currentCursor by coreManager.cursorStateManager.cursorState.collectAsState()
                     currentCursor?.let { activeCursor ->
                         CursorOverlay(
                             cursorState = activeCursor,

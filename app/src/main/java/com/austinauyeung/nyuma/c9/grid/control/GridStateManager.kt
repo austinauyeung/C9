@@ -1,15 +1,20 @@
 package com.austinauyeung.nyuma.c9.grid.control
 
+import androidx.compose.ui.geometry.Offset
 import com.austinauyeung.nyuma.c9.core.domain.ScreenDimensions
 import com.austinauyeung.nyuma.c9.core.logs.Logger
 import com.austinauyeung.nyuma.c9.gesture.api.GestureManager
 import com.austinauyeung.nyuma.c9.grid.domain.Grid
 import com.austinauyeung.nyuma.c9.settings.domain.OverlaySettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
  * Manages grid state including visibility, grid hierarchy, and state transitions.
@@ -22,10 +27,36 @@ class GridStateManager(
 ) {
     private val _gridState = MutableStateFlow<Grid?>(null)
     val gridState: StateFlow<Grid?> = _gridState.asStateFlow()
+    private val _displayedGrid = MutableStateFlow<Grid?>(null)
+    internal val displayedGrid = _displayedGrid.asStateFlow()
+    internal val showingDismissedGrid get() = !isGridVisible() && displayedGrid.value?.finalPointer != null
+    private var previewTimer: Job? = null
     private val keySequence = mutableListOf<Int>()
     private var session = 0L
 
     fun isGridVisible(): Boolean = _gridState.value != null
+
+    internal fun previewFinalCell(number: Int, scope: CoroutineScope) {
+        clearFinalPointer()
+        val grid = _gridState.value ?: return
+        val settings = settingsFlow.value
+        if (!settings.showGridPointer || grid.level + 1 < settings.gridLevels) return
+
+        val (x, y) = grid.getCellCenter(number)
+        _displayedGrid.value = grid.copy(finalPointer = Offset(x, y))
+        // A quick press can finish between frames. Keep only the drawing around,
+        // so the tap, next key and any mode change are never delayed.
+        previewTimer = scope.launch {
+            delay(90)
+            if (_gridState.value !== grid) _displayedGrid.value = _gridState.value
+        }
+    }
+
+    internal fun clearFinalPointer() {
+        previewTimer?.cancel()
+        previewTimer = null
+        _displayedGrid.value = _gridState.value
+    }
 
     suspend fun handleNumberKey(number: Int): Boolean {
         val settings = settingsFlow.value
@@ -33,33 +64,21 @@ class GridStateManager(
 
         keySequence.add(number)
         Logger.d { "Current grid sequence: $keySequence" }
-        updateGrid(calculateGridFromSequence(keySequence))
+        _gridState.value = calculateGridFromSequence(keySequence)
+        clearFinalPointer()
 
         return true
     }
 
-    fun toggleGridVisibility() {
-        if (_gridState.value == null) {
-            showGrid()
-        } else {
-            hideGrid()
-        }
-    }
+    fun toggleGridVisibility() = resetGrid(visible = !isGridVisible())
 
-    private fun showGrid() {
+    fun hideGrid() = resetGrid(visible = false)
+
+    private fun resetGrid(visible: Boolean, completedTap: Boolean = false) {
         session++
         keySequence.clear()
-        updateGrid(calculateGridFromSequence(keySequence))
-    }
-
-    fun hideGrid() {
-        session++
-        keySequence.clear()
-        updateGrid(null)
-    }
-
-    private fun updateGrid(grid: Grid?) {
-        _gridState.value = grid
+        _gridState.value = if (visible) calculateGridFromSequence(keySequence) else null
+        if (!completedTap || previewTimer?.isActive != true) clearFinalPointer()
     }
 
     // Performs the final action when a cell is selected in the deepest grid level
@@ -69,23 +88,23 @@ class GridStateManager(
         val startedIn = session
         val (x, y) = grid.getCellCenter(number)
 
-        if (!gestureManager.startTap(x, y)) return false
-        currentCoroutineContext().ensureActive()
-        if (!gestureManager.endTap(x, y)) return false
-        currentCoroutineContext().ensureActive()
-        if (session != startedIn) return false
+        try {
+            if (!gestureManager.startTap(x, y)) return false
+            currentCoroutineContext().ensureActive()
+            if (!gestureManager.endTap(x, y)) return false
+            currentCoroutineContext().ensureActive()
+            if (session != startedIn) return false
 
-        if (persist) {
-            showGrid()
-        } else {
-            hideGrid()
-            onGridDismissed()
+            resetGrid(visible = persist, completedTap = true)
+            if (!persist) onGridDismissed()
+            return true
+        } finally {
+            if (_gridState.value === grid) clearFinalPointer()
         }
-        return true
     }
 
     fun resetToMainGrid(force: Boolean = false) {
-        if (force || (_gridState.value?.level ?: 0) > 0) showGrid()
+        if (force || (_gridState.value?.level ?: 0) > 0) resetGrid(visible = true)
     }
 
     fun getCellCoordinates(number: Int?): Pair<Float, Float> {

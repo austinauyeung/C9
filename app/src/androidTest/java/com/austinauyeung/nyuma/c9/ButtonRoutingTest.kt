@@ -113,6 +113,76 @@ class ButtonRoutingTest {
     }
 
     @Test
+    fun finalDigitPreviewsTheRotatedTapWithoutSubdividingOrTappingOnKeyDown() = withHandlers {
+        settings.value = settings.value.copy(
+            showGridPointer = true, gridLevels = 2, rotateButtonsWithOrientation = true,
+        )
+        screen.value = ScreenDimensions(900, 1800, originX = 12, originY = 20)
+        grid.toggleGridVisibility()
+        val root = grid.gridState.value
+        send(KeyEvent.KEYCODE_3, KeyEvent.ACTION_DOWN)
+        assertEquals(root, grid.displayedGrid.value)
+        send(KeyEvent.KEYCODE_3, KeyEvent.ACTION_UP)
+        val lastLevel = Grid(0f, 0f, 300f, 600f, 1)
+        assertEquals(lastLevel, grid.gridState.value)
+
+        // In landscape left, physical key 7 selects the bottom right cell.
+        send(KeyEvent.KEYCODE_7, KeyEvent.ACTION_DOWN)
+        val target = Offset(250f, 500f)
+        assertEquals(lastLevel, grid.gridState.value)
+        assertEquals(lastLevel.copy(finalPointer = target), grid.displayedGrid.value)
+        assertTrue(recorder.taps.isEmpty())
+        send(KeyEvent.KEYCODE_7, KeyEvent.ACTION_UP)
+        assertEquals(listOf(screen.value.toScreen(target)), recorder.taps)
+        assertEquals(1, recorder.releases)
+        assertEquals(root, grid.gridState.value)
+        grid.displayedGrid.first { it == root }
+    }
+
+    @Test
+    fun aNewSequenceReplacesTheLastPreviewAndLongHoldsKeepTheirTarget() = withHandlers {
+        settings.value = settings.value.copy(showGridPointer = true, gridLevels = 4)
+        grid.toggleGridVisibility()
+        repeat(3) { press(KeyEvent.KEYCODE_5) }
+        press(KeyEvent.KEYCODE_9)
+        assertEquals(0, grid.gridState.value?.level)
+
+        press(KeyEvent.KEYCODE_1)
+        assertEquals(Grid(0f, 0f, 300f, 600f, 1), grid.displayedGrid.value)
+        repeat(2) { press(KeyEvent.KEYCODE_5) }
+        send(KeyEvent.KEYCODE_3, KeyEvent.ACTION_DOWN)
+        val target = checkNotNull(grid.displayedGrid.value?.finalPointer)
+        // Outlast both preview timers while the second digit is still held.
+        kotlinx.coroutines.delay(150)
+        assertEquals(target, grid.displayedGrid.value?.finalPointer)
+        send(KeyEvent.KEYCODE_3, KeyEvent.ACTION_UP)
+        assertEquals(2, recorder.releases)
+        assertEquals(target, recorder.taps.last())
+        assertEquals(0, grid.displayedGrid.value?.level)
+    }
+
+    @Test
+    fun finalCellUsedForAnotherGestureOrInterruptedClearsThePreview() = withHandlers {
+        settings.value = settings.value.copy(showGridPointer = true, gridLevels = 3)
+        grid.toggleGridVisibility()
+        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_5)
+        val lastLevel = checkNotNull(grid.gridState.value)
+        send(KeyEvent.KEYCODE_1, KeyEvent.ACTION_DOWN)
+        val target = checkNotNull(grid.displayedGrid.value?.finalPointer)
+        press(KeyEvent.KEYCODE_DPAD_CENTER)
+        send(KeyEvent.KEYCODE_1, KeyEvent.ACTION_UP)
+        assertEquals(listOf(target), recorder.taps)
+        assertEquals(lastLevel, grid.displayedGrid.value)
+
+        send(KeyEvent.KEYCODE_9, KeyEvent.ACTION_DOWN)
+        assertTrue(grid.displayedGrid.value?.finalPointer != null)
+        gridKeys.cleanup()
+        assertEquals(lastLevel, grid.displayedGrid.value)
+        assertEquals(1, recorder.releases)
+    }
+
+    @Test
     fun moveAndScrollKeysMatchEachSchemeIncludingCustomTvButtons() = withHandlers { gestures ->
         for (scheme in ControlScheme.entries) {
             val tv = scheme == ControlScheme.TV
@@ -162,17 +232,19 @@ class ButtonRoutingTest {
 
     @Test
     fun rejectedGridDownDoesNotSendUpOrDismissTheGrid() = withHandlers {
-        settings.value = settings.value.copy(gridLevels = 2, persistOverlay = false)
+        settings.value = settings.value.copy(gridLevels = 2, persistOverlay = false, showGridPointer = true)
         grid.toggleGridVisibility()
         recorder.acceptTaps = false
         press(KeyEvent.KEYCODE_5)
-        press(KeyEvent.KEYCODE_5)
+        val lastLevel = grid.gridState.value
+        press(KeyEvent.KEYCODE_1)
         assertEquals(0, recorder.releases)
-        assertEquals(1, grid.gridState.value?.level)
+        assertEquals(lastLevel, grid.displayedGrid.value)
         recorder.acceptTaps = true
-        press(KeyEvent.KEYCODE_5)
+        press(KeyEvent.KEYCODE_9)
         assertEquals(1, recorder.releases)
         assertFalse(grid.isGridVisible())
+        grid.displayedGrid.first { it == null }
     }
 
     private class RecordingGestures : GestureStrategy {

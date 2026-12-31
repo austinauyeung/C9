@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
@@ -34,7 +35,7 @@ class GridPointerRenderingTest {
         val root = Grid(0f, 0f, size.toFloat(), size.toFloat(), 0)
         val grid = mutableStateOf(root)
         val settings = OverlaySettings(
-            showGridPointer = true, hideNumbers = false, gridLineVisibility = GridLineVisibility.HIDE_ALL,
+            showGridPointer = true, gridLevels = 2, hideNumbers = false, gridLineVisibility = GridLineVisibility.HIDE_ALL,
             gridCursorBackgroundHex = "FF000000", gridCursorNumbersHex = "00FF00",
             gridCursorLinesHex = "000000", standardCursorHex = "FF0000", standardCursorMatchBorder = true,
             cursorSize = 10, keepCurrentGridTransparent = false,
@@ -46,26 +47,41 @@ class GridPointerRenderingTest {
             }
         }
         compose.mainClock.advanceTimeBy(48)
-        assertEquals(0.5f, pointerX(), 0.03f)
+        assertEquals(0.5f, pointerTip().x, 0.03f)
         compose.runOnIdle { grid.value = Grid(size * 2f / 3, 0f, size / 3f, size / 3f, 1) }
         compose.mainClock.advanceTimeBy(80)
-        val middle = pointerX()
+        val middle = pointerTip().x
         assertTrue("Expected an intermediate frame, found $middle", middle > 0.51f && middle < 0.82f)
         compose.mainClock.advanceTimeBy(160)
-        assertEquals(5f / 6f, pointerX(), 0.03f)
+        assertEquals(5f / 6f, pointerTip().x, 0.03f)
+
+        // The bottom left cell in the last grid should be visible on the very next frame.
+        compose.runOnIdle {
+            val (x, y) = grid.value.getCellCenter(7)
+            grid.value = grid.value.copy(finalPointer = Offset(x, y))
+        }
+        compose.mainClock.advanceTimeByFrame()
+        val selected = pointerTip()
+        assertEquals(13f / 18f, selected.x, 0.03f)
+        assertEquals(5f / 18f, selected.y, 0.03f)
+
         compose.runOnIdle { grid.value = root }
         compose.mainClock.advanceTimeBy(64)
-        assertEquals(0.5f, pointerX(), 0.03f)
+        assertEquals(0.5f, pointerTip().x, 0.03f)
     }
 
-    private fun pointerX(): Float {
+    private fun pointerTip(): Offset {
         val pixels = compose.onNodeWithTag("grid").captureToImage().toPixelMap()
         var left = pixels.width
+        var top = pixels.height
         for (x in 0 until pixels.width) for (y in 0 until pixels.height) {
             val color = pixels[x, y]
             if (color.green > 0.5f && color.red < 0.2f) error("Number still visible")
-            if (color.red > 0.5f && color.green < 0.2f) left = minOf(left, x)
+            if (color.red > 0.5f && color.green < 0.2f) {
+                left = minOf(left, x)
+                top = minOf(top, y)
+            }
         }
-        return left.toFloat() / pixels.width
+        return Offset(left.toFloat() / pixels.width, top.toFloat() / pixels.height)
     }
 }
