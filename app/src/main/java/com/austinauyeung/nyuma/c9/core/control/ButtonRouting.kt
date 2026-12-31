@@ -63,13 +63,19 @@ internal fun resolveButton(
             else -> CursorDirection.RIGHT
         })
     }
-    val scrolls = when (scheme) {
-        ControlScheme.STANDARD -> key in KeyGroups.numberDirections
-        ControlScheme.SWAPPED -> key in KeyGroups.dpadDirections
-        ControlScheme.DPAD_TOGGLE -> scrolling && key in KeyGroups.dpadDirections
-        ControlScheme.NUMPAD_TOGGLE -> scrolling && key in KeyGroups.numberDirections
-        ControlScheme.TV -> key == settings.scrollUpKey || key == settings.scrollDownKey ||
-            key == settings.scrollLeftKey || key == settings.scrollRightKey
+    val scroll = when (scheme) {
+        ControlScheme.TV -> when (key) {
+            settings.scrollUpKey -> ScrollDirection.UP
+            settings.scrollDownKey -> ScrollDirection.DOWN
+            settings.scrollLeftKey -> ScrollDirection.LEFT
+            settings.scrollRightKey -> ScrollDirection.RIGHT
+            else -> null
+        }
+        // Movement keys in the toggle schemes have already returned above.
+        ControlScheme.STANDARD, ControlScheme.NUMPAD_TOGGLE ->
+            if (key in KeyGroups.numberDirections) scrollDirection(effective) else null
+        ControlScheme.SWAPPED, ControlScheme.DPAD_TOGGLE ->
+            if (key in KeyGroups.dpadDirections) scrollDirection(effective) else null
     }
     val taps = when (scheme) {
         ControlScheme.STANDARD, ControlScheme.SWAPPED -> KeyGroups.allActions
@@ -77,7 +83,7 @@ internal fun resolveButton(
         ControlScheme.NUMPAD_TOGGLE -> KeyGroups.numberActions
     }
     return when {
-        scrolls -> ButtonAction.Scroll(scrollDirection(effective, settings))
+        scroll != null -> ButtonAction.Scroll(scroll)
         key in KeyGroups.cursorZoom -> ButtonAction.Zoom(key == KeyEvent.KEYCODE_3 || key == KeyEvent.KEYCODE_RIGHT_BRACKET)
         key in taps -> ButtonAction.Tap
         key in KeyGroups.disabledInCursor -> ButtonAction.Disabled
@@ -85,10 +91,10 @@ internal fun resolveButton(
     }
 }
 
-private fun scrollDirection(key: Int, settings: OverlaySettings? = null): ScrollDirection = when {
-    key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_2 || key == settings?.scrollUpKey -> ScrollDirection.UP
-    key == KeyEvent.KEYCODE_DPAD_DOWN || key == KeyEvent.KEYCODE_8 || key == settings?.scrollDownKey -> ScrollDirection.DOWN
-    key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_4 || key == settings?.scrollLeftKey -> ScrollDirection.LEFT
+private fun scrollDirection(key: Int): ScrollDirection = when (key) {
+    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_2 -> ScrollDirection.UP
+    KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_8 -> ScrollDirection.DOWN
+    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_4 -> ScrollDirection.LEFT
     else -> ScrollDirection.RIGHT
 }
 

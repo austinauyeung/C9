@@ -142,6 +142,31 @@ class InputRoutingTest {
     }
 
     @Test
+    fun remappedTvDigitsDoNotCompeteWithStandardScrollDirections() {
+        val tv = OverlaySettings(
+            controlScheme = ControlScheme.TV,
+            scrollUpKey = KeyEvent.KEYCODE_8, scrollDownKey = KeyEvent.KEYCODE_2,
+            scrollLeftKey = KeyEvent.KEYCODE_6, scrollRightKey = KeyEvent.KEYCODE_4,
+        )
+        val standard = tv.copy(controlScheme = ControlScheme.STANDARD)
+        fun scroll(key: Int, profile: OverlaySettings) =
+            resolveButton(key, OverlayMode.CURSOR, profile, false, Orientation.PORTRAIT)
+
+        val up = ButtonAction.Scroll(ScrollDirection.UP)
+        val down = ButtonAction.Scroll(ScrollDirection.DOWN)
+        val left = ButtonAction.Scroll(ScrollDirection.LEFT)
+        val right = ButtonAction.Scroll(ScrollDirection.RIGHT)
+        assertEquals(up, scroll(KeyEvent.KEYCODE_8, tv))
+        assertEquals(down, scroll(KeyEvent.KEYCODE_2, tv))
+        assertEquals(left, scroll(KeyEvent.KEYCODE_6, tv))
+        assertEquals(right, scroll(KeyEvent.KEYCODE_4, tv))
+        assertEquals(up, scroll(KeyEvent.KEYCODE_2, standard))
+        assertEquals(down, scroll(KeyEvent.KEYCODE_8, standard))
+        assertEquals(left, scroll(KeyEvent.KEYCODE_4, standard))
+        assertEquals(right, scroll(KeyEvent.KEYCODE_6, standard))
+    }
+
+    @Test
     fun firstAndLastTransitionsBracketTheWorkInOrder() = runBlocking {
         val events = mutableListOf<String>()
         val done = CompletableDeferred<Unit>()
