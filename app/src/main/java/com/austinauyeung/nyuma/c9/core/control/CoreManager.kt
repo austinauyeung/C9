@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /** All button routing, mode changes and overlay state transitions run on the service main scope. */
@@ -187,7 +188,11 @@ class CoreManager(
             activationMode = action.mode
             activation = mainScope.launch {
                 delay(action.duration)
-                if (action.duration > 0) refreshInputPriority(false)
+                if (action.duration > 0) {
+                    // The key can launch another app before its hold timer expires.
+                    refreshInputPriority(true)
+                    if (!isActive) return@launch
+                }
                 when (action.mode) {
                     OverlayMode.GRID -> activateGridMode(keymapToggle = true)
                     OverlayMode.CURSOR -> activateCursorMode(keymapToggle = true)
@@ -281,7 +286,12 @@ class CoreManager(
     fun getGesturePaths(): StateFlow<List<GesturePath>> = gestureManager.gesturePaths
 
     internal fun onForegroundAppChanged() {
-        if (closed || (!gridStateManager.isGridVisible() && !cursorStateManager.isCursorVisible())) return
+        if (closed) return
+        if (!gridStateManager.isGridVisible() && !cursorStateManager.isCursorVisible()) {
+            // A hold can be armed even with both cursors off. Keep the original key-up pairing.
+            cancelActivation()
+            return
+        }
         interruptInput()
         gridStateManager.resetToMainGrid()
     }
