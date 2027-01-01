@@ -460,7 +460,11 @@ class PhysicalScrollTest {
         )
         assertEquals(20, settings.minimumQuickSwipePixels(12))
         assertEquals(14, settings.copy(enableShizukuIntegration = false).minimumQuickSwipePixels(12))
-        for (duration in listOf(200L, 300L, 400L, 500L)) {
+        val medium = settings.copy(swipeDuration = 200L)
+        assertEquals(16, medium.minimumQuickSwipePixels(12))
+        assertEquals(21, medium.minimumQuickSwipePixels(16))
+        assertEquals(18, medium.copy(enableShizukuIntegration = false).minimumQuickSwipePixels(16))
+        for (duration in listOf(300L, 400L, 500L)) {
             assertEquals(14, settings.copy(swipeDuration = duration).minimumQuickSwipePixels(12))
         }
         for (slop in listOf(8, 12, 16, 24)) {

@@ -39,7 +39,8 @@ data class ScrollTuning(
 
 internal fun OverlaySettings.minimumQuickSwipePixels(touchSlopPx: Int): Int {
     val minimum = GestureConstants.minimumSwipePixels(touchSlopPx)
-    if (!enableShizukuIntegration || swipeDuration != GestureConstants.MIN_SCROLL_DURATION) return minimum
+    // The 100 and 200 ms presets can reach the drag threshold only at the last sample.
+    if (!enableShizukuIntegration || swipeDuration > 200L) return minimum
 
     // Shizuku sends the last move and lift together for flicks. Leave two
     // samples after crossing touch slop so a scrollable view can start moving.
